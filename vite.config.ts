@@ -10,7 +10,30 @@ const packageVersionModule = packageVersion as unknown as (() => Plugin) & { def
 const version = packageVersionModule.default ?? packageVersionModule
 
 // https://vite.dev/config/
+/** Arquivos com os elencos reais baixados (src/data/templates/<liga>-squads.json). */
+const SQUADS_FILE = /[\\/]data[\\/]templates[\\/]([\w-]+)-squads\.json$/
+
 export default defineConfig({
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              // Os elencos reais (~660 kB de dados) ficam um arquivo por liga, separados do código: nenhum pedaço passa
+              // do limite de 500 kB e, numa atualização só de código, o navegador continua com os dados em cache.
+              debugName: 'elencos',
+              test: SQUADS_FILE,
+              name: (id) => {
+                const league = SQUADS_FILE.exec(id)?.[1]
+                return league ? `elencos-${league}` : null
+              },
+            },
+          ],
+        },
+      },
+    },
+  },
   plugins: [
     vue(),
     // Versão do package.json em import.meta.env.PACKAGE_VERSION (mostrada na tela inicial).
