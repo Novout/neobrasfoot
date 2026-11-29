@@ -30,9 +30,10 @@ function onLoad(event: Event) {
 const darkCrests = new Map<string, boolean>()
 
 /**
- * Brilho médio dos pixels visíveis do escudo (0 = preto, 1 = branco), numa cópia pequena da imagem.
- * Escudos com brilho baixo somem no fundo escuro do jogo. Imagens de outro site que bloqueiam a leitura
- * (canvas "contaminado") contam como claras.
+ * Escudo que some no fundo escuro do jogo: brilho médio baixo e a maior parte dos pixels visíveis quase preta
+ * (numa cópia pequena da imagem). Cores vivas e escuras (vermelho do Flamengo, azul do Everton) têm brilho baixo
+ * mas aparecem bem, então só o brilho não basta. Imagens de outro site que bloqueiam a leitura (canvas
+ * "contaminado") contam como claras.
  */
 function isDarkImage(img: HTMLImageElement): boolean {
   try {
@@ -45,21 +46,29 @@ function isDarkImage(img: HTMLImageElement): boolean {
     const { data } = ctx.getImageData(0, 0, side, side)
     let weight = 0
     let light = 0
+    let black = 0
     for (let i = 0; i < data.length; i += 4) {
       const alpha = data[i + 3]! / 255
       if (alpha < 0.2) continue
-      const luminance = (0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!) / 255
+      const r = data[i]!
+      const g = data[i + 1]!
+      const b = data[i + 2]!
       weight += alpha
-      light += luminance * alpha
+      light += ((0.2126 * r + 0.7152 * g + 0.0722 * b) / 255) * alpha
+      if (Math.max(r, g, b) / 255 < BLACK_VALUE) black += alpha
     }
-    return weight > 0 && light / weight < DARK_LUMINANCE
+    return weight > 0 && light / weight < DARK_LUMINANCE && black / weight >= DARK_SHARE
   } catch {
     return false
   }
 }
 
-/** Abaixo deste brilho médio o escudo é considerado escuro. */
+/** Abaixo deste brilho médio o escudo pode ser escuro. */
 const DARK_LUMINANCE = 0.3
+/** Pixel "quase preto": o canal mais forte abaixo disto (cores vivas, mesmo escuras, passam). */
+const BLACK_VALUE = 0.35
+/** Parte mínima dos pixels quase pretos para o escudo ganhar o fundo claro (Juventus, Tottenham; o Flamengo fica perto de 50%). */
+const DARK_SHARE = 0.6
 </script>
 
 <template>
