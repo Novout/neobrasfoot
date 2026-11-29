@@ -3,6 +3,9 @@ import premierCrests from './templates/premier-crests.json'
 import bundesligaCrests from './templates/bundesliga-crests.json'
 import laligaCrests from './templates/laliga-crests.json'
 import nationalCrests from './templates/selecoes-crests.json'
+import libertadoresCrests from './templates/libertadores-crests.json'
+import championsCrests from './templates/champions-crests.json'
+import mundialCrests from './templates/mundial-crests.json'
 
 /**
  * Escudo de um clube: um link de imagem (https://...), um caminho dentro do jogo (ex.: "escudos/flamengo.png",
@@ -30,6 +33,10 @@ export const BUNDESLIGA_CRESTS: Record<string, Crest> = crestPaths(bundesligaCre
 export const LALIGA_CRESTS: Record<string, Crest> = crestPaths(laligaCrests)
 /** Escudos das seleções da Copa do Mundo (`npm run update-escudos-selecoes`). */
 export const NATIONAL_CRESTS: Record<string, Crest> = crestPaths(nationalCrests)
+/** Escudos dos clubes de fora das ligas nos torneios (`npm run update-escudos-libertadores` / `-champions` / `-mundial`). */
+export const LIBERTADORES_CRESTS: Record<string, Crest> = crestPaths(libertadoresCrests)
+export const CHAMPIONS_CRESTS: Record<string, Crest> = crestPaths(championsCrests)
+export const MUNDIAL_CRESTS: Record<string, Crest> = crestPaths(mundialCrests)
 /** Todos os escudos baixados, de qualquer liga. */
 export const ALL_CRESTS: Record<string, Crest> = { ...BRASILEIRAO_CRESTS, ...PREMIER_CRESTS, ...BUNDESLIGA_CRESTS, ...LALIGA_CRESTS }
 

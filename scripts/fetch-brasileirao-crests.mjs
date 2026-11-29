@@ -6,6 +6,7 @@
  *      npm run update-escudos -- --clubes=mirassol,criciuma  (só esses; os outros ficam como estão)
  *      npm run update-escudos-premier / -bundesliga / -laliga  (clubes da Premier League / Bundesliga / La Liga)
  *      npm run update-escudos-selecoes          (seleções da Copa do Mundo: campo "Badge" da ficha)
+ *      npm run update-escudos-libertadores / -champions / -mundial  (clubes de fora das ligas nesses torneios)
  * Saída: public/escudos/<id>.png e src/data/templates/<liga>-crests.json (arquivo de origem de cada escudo).
  *
  * Atenção: escudos são marcas dos clubes; vários são arquivos de uso restrito ("non-free") na Wikipédia.
@@ -16,6 +17,9 @@ import { PREMIER_CLUBS } from './premier-clubs.mjs'
 import { BUNDESLIGA_CLUBS } from './bundesliga-clubs.mjs'
 import { LALIGA_CLUBS } from './laliga-clubs.mjs'
 import { NATIONS } from './selecoes-clubs.mjs'
+import { LIBERTADORES_CLUBS } from './libertadores-clubs.mjs'
+import { CHAMPIONS_CLUBS } from './champions-clubs.mjs'
+import { WORLD_CLUBS } from './mundial-clubs.mjs'
 
 /** --liga=inglaterra / --liga=alemanha: escudos dessas ligas, cada uma com o seu registro (padrão: Brasileirão). */
 const LEAGUES = {
@@ -23,6 +27,9 @@ const LEAGUES = {
   alemanha: { clubs: BUNDESLIGA_CLUBS, file: 'bundesliga' },
   espanha: { clubs: LALIGA_CLUBS, file: 'laliga' },
   selecoes: { clubs: NATIONS, file: 'selecoes' },
+  libertadores: { clubs: LIBERTADORES_CLUBS, file: 'libertadores' },
+  europa: { clubs: CHAMPIONS_CLUBS, file: 'champions' },
+  mundial: { clubs: WORLD_CLUBS, file: 'mundial' },
 }
 const leagueArg = process.argv.find((a) => a.startsWith('--liga='))?.slice('--liga='.length)
 const LEAGUE = leagueArg ? LEAGUES[leagueArg] : { clubs: BRAZIL_CLUBS, file: 'brasileirao' }
@@ -36,6 +43,8 @@ const CLUBS = LEAGUE.clubs
 const CREST_OVERRIDES = {
   'nt-switzerland': 'Swiss Football Association logo.svg',
   'nt-senegal': 'Senegalese Football Federation logo.svg',
+  // Sem imagem na ficha do clube: o escudo oficial, com fundo transparente.
+  'sa-the-strongest': 'Club the strongest escudo transparent background png 700px.png',
 }
 
 const OUT_DIR = new URL('../public/escudos/', import.meta.url)
@@ -68,7 +77,13 @@ function infoboxImage(text) {
   if (link) v = link[1]
   // Algumas fichas escrevem "File:X.svg" sem colchetes (ex.: França).
   v = v.replace(/^\s*(?:File|Image|Ficheiro|Arquivo)\s*:\s*/i, '')
-  v = v.split('|')[0].trim()
+  // Sobras depois do nome ("X.svg{{!}}class=skin-invert", ex.: Juventus) e nomes codificados como URL (ex.: Independiente).
+  v = v.split('|')[0].split('{{')[0].trim()
+  try {
+    v = decodeURIComponent(v)
+  } catch {
+    // Nome com "%" que não é codificação: fica como está.
+  }
   return /\.(svg|png|jpe?g|gif|webp)$/i.test(v) ? v : null
 }
 

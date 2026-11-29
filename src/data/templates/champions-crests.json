@@ -1,0 +1,86 @@
+{
+ "fetchedAt": "2026-11-29",
+ "size": 128,
+ "clubs": {
+  "it-inter": {
+   "file": "FC Internazionale Milano 2021.svg",
+   "source": "https://commons.wikimedia.org/wiki/File:FC_Internazionale_Milano_2021.svg"
+  },
+  "it-milan": {
+   "file": "Logo of AC Milan.svg",
+   "source": "https://commons.wikimedia.org/wiki/File:Logo_of_AC_Milan.svg"
+  },
+  "it-napoli": {
+   "file": "SSC Napoli 2025 (white and azure).svg",
+   "source": "https://commons.wikimedia.org/wiki/File:SSC_Napoli_2025_(white_and_azure).svg"
+  },
+  "it-atalanta": {
+   "file": "Atalanta BC new logo.svg",
+   "source": "https://en.wikipedia.org/wiki/File:Atalanta_BC_new_logo.svg"
+  },
+  "it-roma": {
+   "file": "AS Roma logo (2017).svg",
+   "source": "https://en.wikipedia.org/wiki/File:AS_Roma_logo_(2017).svg"
+  },
+  "fr-psg": {
+   "file": "Paris Saint-Germain F.C..svg",
+   "source": "https://en.wikipedia.org/wiki/File:Paris_Saint-Germain_F.C..svg"
+  },
+  "fr-monaco": {
+   "file": "LogoASMonacoFC2021.svg",
+   "source": "https://en.wikipedia.org/wiki/File:LogoASMonacoFC2021.svg"
+  },
+  "fr-marseille": {
+   "file": "Olympique de Marseille 2026 logo.svg",
+   "source": "https://commons.wikimedia.org/wiki/File:Olympique_de_Marseille_2026_logo.svg"
+  },
+  "fr-lille": {
+   "file": "Lille OSC 2018 logo.svg",
+   "source": "https://en.wikipedia.org/wiki/File:Lille_OSC_2018_logo.svg"
+  },
+  "pt-benfica": {
+   "file": "SL Benfica logo.svg",
+   "source": "https://en.wikipedia.org/wiki/File:SL_Benfica_logo.svg"
+  },
+  "pt-porto": {
+   "file": "FC Porto.svg",
+   "source": "https://en.wikipedia.org/wiki/File:FC_Porto.svg"
+  },
+  "pt-sporting": {
+   "file": "Sporting Clube de Portugal logo (2026).svg",
+   "source": "https://en.wikipedia.org/wiki/File:Sporting_Clube_de_Portugal_logo_(2026).svg"
+  },
+  "nl-psv": {
+   "file": "PSV Eindhoven.svg",
+   "source": "https://en.wikipedia.org/wiki/File:PSV_Eindhoven.svg"
+  },
+  "nl-ajax": {
+   "file": "Logo AFC Ajax (1928-1991, 2025-).png",
+   "source": "https://commons.wikimedia.org/wiki/File:Logo_AFC_Ajax_(1928-1991,_2025-).png"
+  },
+  "nl-feyenoord": {
+   "file": "Feyenoord logo since 2024.svg",
+   "source": "https://commons.wikimedia.org/wiki/File:Feyenoord_logo_since_2024.svg"
+  },
+  "be-brugge": {
+   "file": "Club_Brugge_KV_logo.svg",
+   "source": "https://en.wikipedia.org/wiki/File:Club_Brugge_KV_logo.svg"
+  },
+  "sc-celtic": {
+   "file": "Celtic FC crest.svg",
+   "source": "https://en.wikipedia.org/wiki/File:Celtic_FC_crest.svg"
+  },
+  "at-salzburg": {
+   "file": "FC Red Bull Salzburg logo.svg",
+   "source": "https://en.wikipedia.org/wiki/File:FC_Red_Bull_Salzburg_logo.svg"
+  },
+  "tr-galatasaray": {
+   "file": "Galatasaray S.K. Logo 2026 5-stars.svg",
+   "source": "https://commons.wikimedia.org/wiki/File:Galatasaray_S.K._Logo_2026_5-stars.svg"
+  },
+  "it-juventus": {
+   "file": "Juventus FC - logo black (Italy, 2020).svg",
+   "source": "https://commons.wikimedia.org/wiki/File:Juventus_FC_-_logo_black_(Italy,_2020).svg"
+  }
+ }
+}

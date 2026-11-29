@@ -2,6 +2,7 @@ import type { CupRound, CupTie, DivisionId, LibertadoresGroup, LibertadoresState
 import { createRng, hashString } from '../utils/random'
 import { roundName } from './cup'
 import { generateSquadFor } from './teams'
+import { LIBERTADORES_CRESTS } from './crests'
 
 /**
  * Libertadores: os 4 primeiros da Série A disputam o torneio sul-americano com 28 clubes reais do continente.
@@ -116,7 +117,8 @@ export function createContinentalTeams(): Team[] {
     const rng = createRng(hashString(`${seed.id}:nomes`))
     const players = generateSquadFor(seed).map((p) => ({ ...p, name: `${rng.pick(FIRST_NAMES)} ${rng.pick(LAST_NAMES)}` }))
     // A série não vale para eles (não disputam a liga); fica a mais alta por padrão.
-    return { ...seed, division: 'A' as const, country, players }
+    const crest = LIBERTADORES_CRESTS[seed.id]
+    return { ...seed, division: 'A' as const, country, players, ...(crest ? { crest } : {}) }
   })
 }
 

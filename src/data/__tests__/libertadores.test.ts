@@ -25,6 +25,7 @@ describe('Libertadores: dados e sorteio', () => {
     expect(new Set(teams.map((t) => t.id)).size).toBe(28)
     expect(teams.every((t) => t.country && t.country !== 'BRA')).toBe(true)
     expect(teams.every((t) => t.players.length === 22)).toBe(true)
+    expect(teams.every((t) => t.crest === `escudos/${t.id}.png`)).toBe(true)
     // Nenhum id repete os do Brasileirão.
     const brazilIds = new Set(brasileiraoTemplate('2x20').teams.map((t) => t.id))
     expect(teams.some((t) => brazilIds.has(t.id))).toBe(false)

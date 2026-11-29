@@ -15,7 +15,7 @@ describe('Mundial de Clubes: convidados e chave', () => {
       expect(t.players.length, t.id).toBeGreaterThanOrEqual(16)
       expect(t.stadiumName, t.id).toBeTruthy()
       expect(t.country, t.id).toBeTruthy()
-      expect(t.crest, t.id).toBeUndefined()
+      expect(t.crest, t.id).toBe(`escudos/${t.id}.png`)
     }
     for (const confed of ['CONCACAF', 'CAF', 'AFC', 'OFC'] as const) {
       expect(GUEST_CLUBS.filter((c) => c.region === confed).length, confed).toBeGreaterThanOrEqual(3)

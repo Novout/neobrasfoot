@@ -1,5 +1,6 @@
 import type { LibertadoresState, Team } from '../types/game'
 import { drawGroups, groupRoundsFor, stageSchedule } from './libertadores'
+import { CHAMPIONS_CRESTS } from './crests'
 import { foreignLeagueTeams, type ForeignClub, type ForeignSquads } from './templates/foreignLeague'
 import squads from './templates/champions-squads.json'
 
@@ -9,7 +10,7 @@ import squads from './templates/champions-squads.json'
  * returno; passam os 2 primeiros) e mata-mata em jogo único até a final. Usa o mesmo motor da Libertadores.
  *
  * Os clubes de fora das ligas do jogo têm elenco, técnico e estádio reais: champions-squads.json, baixado da
- * Wikipédia/Wikidata por `npm run update-champions`. Sem escudos: o distintivo usa as cores do clube.
+ * Wikipédia/Wikidata por `npm run update-champions`. Escudos reais: `npm run update-escudos-champions`.
  */
 
 export const CHAMPIONS_NAME = 'Liga dos Campeões'
@@ -59,7 +60,7 @@ export function createEuropeanTeams(): Team[] {
   const country = new Map(EUROPEAN_CLUBS.map((c) => [c.id, c.country]))
   const clubs: ForeignClub[] = EUROPEAN_CLUBS.map(({ country: _c, ...club }) => club)
   // A série não vale para eles (não disputam a liga); o país vai na etiqueta e no sorteio.
-  return foreignLeagueTeams(CHAMPIONS_NAME, 'A', clubs, squads as ForeignSquads).map((t) => ({ ...t, country: country.get(t.id) }))
+  return foreignLeagueTeams(CHAMPIONS_NAME, 'A', clubs, squads as ForeignSquads, CHAMPIONS_CRESTS).map((t) => ({ ...t, country: country.get(t.id) }))
 }
 
 /** Rodadas do campeonato antes de cada etapa, fora dos intervalos ocupados (Copa do Brasil e Libertadores). */

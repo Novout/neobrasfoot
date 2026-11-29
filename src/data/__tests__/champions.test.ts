@@ -20,7 +20,7 @@ describe('Liga dos Campeões: clubes e sorteio', () => {
       expect(t.players.length, t.id).toBeGreaterThanOrEqual(16)
       expect(t.stadiumName, t.id).toBeTruthy()
       expect(t.country, t.id).toBeTruthy()
-      expect(t.crest, t.id).toBeUndefined()
+      expect(t.crest, t.id).toBe(`escudos/${t.id}.png`)
     }
     expect(teams.filter((t) => t.managerName).length).toBeGreaterThanOrEqual(18)
     expect(EUROPEAN_CLUBS.find((c) => c.id === 'fr-psg')?.country).toBe('FRA')

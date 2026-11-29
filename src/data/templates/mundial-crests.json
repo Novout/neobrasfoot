@@ -1,0 +1,78 @@
+{
+ "fetchedAt": "2026-11-29",
+ "size": 128,
+ "clubs": {
+  "sa-al-hilal": {
+   "file": "Al Hilal SFC Logo.svg",
+   "source": "https://commons.wikimedia.org/wiki/File:Al_Hilal_SFC_Logo.svg"
+  },
+  "sa-al-nassr": {
+   "file": "Nassr FC Logo.svg",
+   "source": "https://commons.wikimedia.org/wiki/File:Nassr_FC_Logo.svg"
+  },
+  "sa-al-ittihad": {
+   "file": "Al-Ittihad Club (Jeddah) logo.svg",
+   "source": "https://en.wikipedia.org/wiki/File:Al-Ittihad_Club_(Jeddah)_logo.svg"
+  },
+  "sa-al-ahli": {
+   "file": "Al Ahli Saudi FC logo.svg",
+   "source": "https://en.wikipedia.org/wiki/File:Al_Ahli_Saudi_FC_logo.svg"
+  },
+  "as-urawa": {
+   "file": "Urawa Red Diamonds logo.svg",
+   "source": "https://en.wikipedia.org/wiki/File:Urawa_Red_Diamonds_logo.svg"
+  },
+  "as-ulsan": {
+   "file": "Ulsan Hyundai FC.svg",
+   "source": "https://en.wikipedia.org/wiki/File:Ulsan_Hyundai_FC.svg"
+  },
+  "af-al-ahly": {
+   "file": "Al Ahly SC logo.svg",
+   "source": "https://en.wikipedia.org/wiki/File:Al_Ahly_SC_logo.svg"
+  },
+  "af-wydad": {
+   "file": "Wydad_AC_crest_(2022).svg",
+   "source": "https://en.wikipedia.org/wiki/File:Wydad_AC_crest_(2022).svg"
+  },
+  "af-esperance": {
+   "file": "Espérance Sportive de Tunis logo.png",
+   "source": "https://en.wikipedia.org/wiki/File:Esp%C3%A9rance_Sportive_de_Tunis_logo.png"
+  },
+  "af-sundowns": {
+   "file": "Mamelodi Sundowns F.C.svg",
+   "source": "https://en.wikipedia.org/wiki/File:Mamelodi_Sundowns_F.C.svg"
+  },
+  "cc-monterrey": {
+   "file": "Club de Fútbol Monterrey logo.svg",
+   "source": "https://commons.wikimedia.org/wiki/File:Club_de_F%C3%BAtbol_Monterrey_logo.svg"
+  },
+  "cc-america": {
+   "file": "Club América crest.svg",
+   "source": "https://en.wikipedia.org/wiki/File:Club_Am%C3%A9rica_crest.svg"
+  },
+  "cc-cruz-azul": {
+   "file": "Club de Futbol Cruz Azul logo.svg",
+   "source": "https://commons.wikimedia.org/wiki/File:Club_de_F%C3%BAtbol_Cruz_Azul_logo.svg"
+  },
+  "cc-lafc": {
+   "file": "Los Angeles Football Club.svg",
+   "source": "https://commons.wikimedia.org/wiki/File:Los_Angeles_Football_Club.svg"
+  },
+  "cc-seattle": {
+   "file": "Seattle Sounders logo.svg",
+   "source": "https://en.wikipedia.org/wiki/File:Seattle_Sounders_logo.svg"
+  },
+  "oc-auckland-city": {
+   "file": "Auckland City Football Club logo.svg",
+   "source": "https://en.wikipedia.org/wiki/File:Auckland_City_Football_Club_logo.svg"
+  },
+  "oc-wellington-olympic": {
+   "file": "Wellington Olympic AFC.jpg",
+   "source": "https://en.wikipedia.org/wiki/File:Wellington_Olympic_AFC.jpg"
+  },
+  "oc-hienghene": {
+   "file": "HlEGHENSPORT_400x400.png",
+   "source": "https://en.wikipedia.org/wiki/File:HlEGHENSPORT_400x400.png"
+  }
+ }
+}

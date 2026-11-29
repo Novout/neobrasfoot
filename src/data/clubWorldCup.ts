@@ -1,5 +1,6 @@
 import type { ClubWorldCupState, CupRound, CupTie, Team } from '../types/game'
 import { roundName } from './cup'
+import { MUNDIAL_CRESTS } from './crests'
 import { foreignLeagueTeams, type ForeignClub, type ForeignSquads } from './templates/foreignLeague'
 import squads from './templates/mundial-squads.json'
 
@@ -9,7 +10,7 @@ import squads from './templates/mundial-squads.json'
  * clubes reais da CONCACAF, CAF, AFC e OFC. Semifinais e final em jogo único; empate vai para os pênaltis.
  *
  * Os convidados têm elenco, técnico e estádio reais: mundial-squads.json, baixado da Wikipédia/Wikidata por
- * `npm run update-mundial`. Sem escudos: o distintivo usa as cores do clube.
+ * `npm run update-mundial`. Escudos reais: `npm run update-escudos-mundial`.
  */
 
 export const CLUB_WORLD_CUP_NAME = 'Mundial de Clubes'
@@ -65,7 +66,7 @@ export const GUEST_CLUBS: GuestClub[] = [
 export function createGuestTeams(): Team[] {
   const country = new Map(GUEST_CLUBS.map((c) => [c.id, c.country]))
   const clubs: ForeignClub[] = GUEST_CLUBS.map(({ country: _c, region: _r, ...club }) => club)
-  return foreignLeagueTeams(CLUB_WORLD_CUP_NAME, 'A', clubs, squads as ForeignSquads).map((t) => ({ ...t, country: country.get(t.id) }))
+  return foreignLeagueTeams(CLUB_WORLD_CUP_NAME, 'A', clubs, squads as ForeignSquads, MUNDIAL_CRESTS).map((t) => ({ ...t, country: country.get(t.id) }))
 }
 
 /** Confederação de um convidado. */

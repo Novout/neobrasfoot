@@ -23,6 +23,9 @@
     "update-escudos-bundesliga": "node scripts/fetch-brasileirao-crests.mjs --liga=alemanha",
     "update-escudos-laliga": "node scripts/fetch-brasileirao-crests.mjs --liga=espanha",
     "update-escudos-selecoes": "node scripts/fetch-brasileirao-crests.mjs --liga=selecoes",
+    "update-escudos-libertadores": "node scripts/fetch-brasileirao-crests.mjs --liga=libertadores",
+    "update-escudos-champions": "node scripts/fetch-brasileirao-crests.mjs --liga=europa",
+    "update-escudos-mundial": "node scripts/fetch-brasileirao-crests.mjs --liga=mundial",
     "patch": "generi log patch",
     "minor": "generi log minor",
     "major": "generi log major"
