@@ -12,6 +12,9 @@ declare module 'vue-router' {
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  // A tela de partidas abre sempre do topo (o pré-jogo costuma ficar rolado até o botão de começar).
+  // Nas outras telas a rolagem fica como antes (o roteador não mexe).
+  scrollBehavior: (to) => (to.name === 'matches' ? { top: 0 } : false),
   routes: [
     { path: '/', name: 'home', component: HomeView, meta: { title: 'Escolha seu time' } },
     {
