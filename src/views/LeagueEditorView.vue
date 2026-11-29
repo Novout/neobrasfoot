@@ -2,7 +2,8 @@
 import { computed, ref } from 'vue'
 import TeamBadge from '../components/TeamBadge.vue'
 import {
-  DIVISION_LABELS, LEAGUE_FORMAT_LABELS, LEAGUE_FORMATS, MAX_PLAYER_OVERALL, MIN_PLAYER_OVERALL, type LeagueFormat,
+  DIVISION_LABELS, FOREIGN_DIVISIONS, FOREIGN_LEAGUE_SIZE, isForeignDivision, LEAGUE_FORMAT_LABELS, LEAGUE_FORMATS, MAX_PLAYER_OVERALL,
+  MIN_PLAYER_OVERALL, type LeagueFormat,
 } from '../data/divisions'
 import {
   clearCustomLeague, downloadJson, getCustomLeague, LEAGUE_FORMAT, LEAGUE_FORMAT_VERSION, parseLeagueFile,
@@ -14,9 +15,9 @@ import { applyPositionChoice, POSITION_CHOICES, positionChoiceOf, type PositionC
 import { playerSkills, SKILLS, SKILLS_BY_POSITION, type SkillId } from '../data/skills'
 import { POSITION_ORDER } from '../data/tactics'
 import { BRASILEIRAO_TEMPLATE_NAME } from '../data/templates/brasileirao'
-import { brasileiraoLeague, getLeagueBase, getLeagueFormat, LEAGUE_BASE_LABELS } from '../data/league'
+import { baseLeagueFile, foreignBaseTeams, getLeagueBase, getLeagueFormat, LEAGUE_BASE_LABELS } from '../data/league'
 import { crestFromFile, isValidCrest } from '../data/crests'
-import { createTeams, DIVISION_REPUTATION, generateSquadFor } from '../data/teams'
+import { DIVISION_REPUTATION, generateSquadFor } from '../data/teams'
 import type { DivisionId, Position } from '../types/game'
 import { persistRefs } from '../utils/storage'
 
@@ -25,16 +26,19 @@ function toEditable(league: LeagueFile): LeagueFile {
   return teamsToLeagueFile(teamsFromLeagueFile(league), league)
 }
 
-/** Liga de clubes fictícios, com elencos sorteados. */
-function generatedLeague(): LeagueFile {
-  return teamsToLeagueFile(createTeams(getLeagueFormat()), { name: LEAGUE_BASE_LABELS.gerada })
+/** Liga de clubes fictícios, com elencos sorteados (no 2×20, com as ligas estrangeiras reais). */
+function generatedLeague(format: LeagueFormat = getLeagueFormat()): LeagueFile {
+  return baseLeagueFile('gerada', format)
 }
 
-/** Sem liga do editor, o rascunho começa pela liga base das carreiras (Brasileirão, por padrão). */
+/**
+ * Sem liga do editor, o rascunho começa pela liga base das carreiras (Brasileirão, por padrão), já com a La Liga,
+ * a Premier League e a Bundesliga no formato 2×20.
+ */
 const startLeague = () => {
   const custom = getCustomLeague()
   if (custom) return toEditable(custom)
-  return getLeagueBase() === 'gerada' ? generatedLeague() : toEditable(brasileiraoLeague())
+  return baseLeagueFile()
 }
 
 // Rascunho salvo no navegador: dá para sair do editor e voltar sem perder nada.
@@ -57,15 +61,32 @@ const countBy = (d: DivisionId) => draft.value.teams.filter((t) => t.division ==
 const draftFormat = computed<LeagueFormat>({
   get: () => leagueFileFormat(draft.value),
   set: (format) => {
+    const foreign = draft.value.teams.filter((t) => isForeignDivision(t.division))
+    // As ligas estrangeiras só existem no 2×20 (mesmas 38 rodadas): no 4×8 elas saem do rascunho.
+    if (format === '4x8' && foreign.length) {
+      const ok = confirm(`No formato ${LEAGUE_FORMAT_LABELS['4x8']} não há ligas estrangeiras: os ${foreign.length} clubes da La Liga, da Premier League e da Bundesliga saem do rascunho. Continuar?`)
+      if (!ok) return
+      draft.value.teams = draft.value.teams.filter((t) => !isForeignDivision(t.division))
+    }
     draft.value.divisionFormat = format
     const valid = LEAGUE_FORMATS[format].divisions
     // Clubes em séries que não existem no novo formato vão para a última série dele.
-    for (const t of draft.value.teams) if (!valid.includes(t.division)) t.division = valid.at(-1)!
-    if (!valid.includes(division.value)) selectDivision('A')
+    for (const t of draft.value.teams) if (!valid.includes(t.division) && !isForeignDivision(t.division)) t.division = valid.at(-1)!
+    if (!divisions.value.includes(division.value)) selectDivision('A')
   },
 })
-const divisions = computed(() => LEAGUE_FORMATS[draftFormat.value].divisions)
-const teamsPerDivision = computed(() => LEAGUE_FORMATS[draftFormat.value].teamsPerDivision)
+/** Séries do formato e, no 2×20, as ligas estrangeiras. */
+const divisions = computed<DivisionId[]>(() =>
+  draftFormat.value === '2x20' ? [...LEAGUE_FORMATS['2x20'].divisions, ...FOREIGN_DIVISIONS] : LEAGUE_FORMATS[draftFormat.value].divisions,
+)
+/** Quantos clubes cada série ou liga precisa ter. */
+function teamsPerDivision(d: DivisionId) {
+  return FOREIGN_LEAGUE_SIZE[d] ?? LEAGUE_FORMATS[draftFormat.value].teamsPerDivision
+}
+/** Rascunho no 2×20 sem nenhuma liga estrangeira (ex.: salvo antes delas existirem). */
+const missingForeign = computed(
+  () => draftFormat.value === '2x20' && !draft.value.teams.some((t) => isForeignDivision(t.division)),
+)
 const team = computed(() => draft.value.teams.find((t) => t.id === selectedId.value) ?? null)
 
 function selectDivision(d: DivisionId) {
@@ -275,20 +296,31 @@ function discardChanges() {
   message.value = null
 }
 
+/** Traz a La Liga, a Premier League e a Bundesliga reais para um rascunho 2×20 que não as tem. */
+function addForeignLeagues() {
+  const used = new Set(draft.value.teams.map((t) => t.id))
+  const foreign = teamsToLeagueFile(foreignBaseTeams()).teams.filter((t) => !used.has(t.id))
+  draft.value.teams.push(...foreign)
+  message.value = { kind: 'good', text: `La Liga, Premier League e Bundesliga adicionadas ao rascunho (${foreign.length} clubes reais).` }
+}
+
 function loadGenerated() {
   if (!confirm('Substituir o rascunho por uma liga gerada (clubes fictícios)?')) return
-  draft.value = generatedLeague()
+  draft.value = generatedLeague(draftFormat.value)
   selectDivision('A')
   message.value = { kind: 'good', text: 'Liga gerada carregada no editor: clubes fictícios com elencos sorteados. Edite e clique em "Salvar e usar".' }
 }
 
 function loadBrasileirao() {
   if (!confirm(`Substituir o rascunho pelo template "${BRASILEIRAO_TEMPLATE_NAME}"?`)) return
-  draft.value = toEditable(brasileiraoLeague())
+  draft.value = baseLeagueFile('brasileirao', draftFormat.value)
   selectDivision('A')
   message.value = {
     kind: 'good',
-    text: 'Brasileirão carregado: 32 clubes reais nas Séries A a D, com os elencos atuais. Edite à vontade e clique em "Salvar e usar".',
+    text:
+      draftFormat.value === '2x20'
+        ? 'Brasileirão carregado: Séries A e B com clubes reais, mais La Liga, Premier League e Bundesliga. Edite à vontade e clique em "Salvar e usar".'
+        : 'Brasileirão carregado: 32 clubes reais nas Séries A a D, com os elencos atuais. Edite à vontade e clique em "Salvar e usar".',
   }
 }
 
@@ -379,10 +411,20 @@ const isCustomInUse = computed(() => {
         @click="selectDivision(d)"
       >
         {{ DIVISION_LABELS[d] }}
-        <span :class="countBy(d) === teamsPerDivision ? '' : 'count-bad'">({{ countBy(d) }}/{{ teamsPerDivision }})</span>
+        <span :class="countBy(d) === teamsPerDivision(d) || (isForeignDivision(d) && !countBy(d)) ? '' : 'count-bad'">
+          ({{ countBy(d) }}/{{ teamsPerDivision(d) }})
+        </span>
       </button>
     </nav>
     <p v-for="e in generalErrors.filter((e) => e.includes(DIVISION_LABELS[division]))" :key="e" class="bad small center">{{ e }}</p>
+    <p v-if="isForeignDivision(division)" class="muted small center">
+      Liga estrangeira: disputada ao mesmo tempo que as séries, sem acesso nem rebaixamento. Precisa ter exatamente
+      {{ teamsPerDivision(division) }} clubes, ou nenhum para ficar fora das próximas carreiras.
+    </p>
+    <p v-if="missingForeign" class="muted small center">
+      Este rascunho não tem as ligas europeias.
+      <button class="link" @click="addForeignLeagues">Adicionar La Liga, Premier League e Bundesliga</button>
+    </p>
 
     <div class="layout">
       <aside class="card teams">

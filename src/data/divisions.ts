@@ -48,6 +48,9 @@ export function isForeignDivision(division: DivisionId) {
   return FOREIGN_DIVISIONS.includes(division)
 }
 
+/** Clubes de cada liga estrangeira (como as reais): La Liga e Premier League 20, Bundesliga 18 (com 4 folgas). */
+export const FOREIGN_LEAGUE_SIZE: Partial<Record<DivisionId, number>> = { ESP: 20, ENG: 20, GER: 18 }
+
 let activeForeign: DivisionId[] = []
 /** Todas as divisões disputadas na carreira atual: as séries do formato e as ligas estrangeiras presentes. */
 export let LEAGUE_DIVISIONS: DivisionId[] = [...DIVISIONS]

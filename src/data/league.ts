@@ -1,6 +1,6 @@
 import type { Team } from '../types/game'
 import { DEFAULT_FORMAT, isLeagueFormat, type LeagueFormat } from './divisions'
-import { getCustomLeague, parseLeagueFile, teamsFromLeagueFile, type LeagueFile } from './leagueFile'
+import { getCustomLeague, parseLeagueFile, teamsFromLeagueFile, teamsToLeagueFile, type LeagueFile } from './leagueFile'
 import { createReserveTeams, createTeams } from './teams'
 import { brasileiraoReserve, brasileiraoTemplate, BRASILEIRAO_TEMPLATE_NAME } from './templates/brasileirao'
 import { laLigaTeams } from './templates/laliga'
@@ -61,7 +61,17 @@ export function brasileiraoLeague(format: LeagueFormat = getLeagueFormat()): Lea
  */
 export function baseLeagueTeams(base: LeagueBase = getLeagueBase(), format: LeagueFormat = getLeagueFormat()): Team[] {
   const teams = base === 'gerada' ? createTeams(format) : teamsFromLeagueFile(brasileiraoLeague(format))
-  return format === '2x20' ? [...teams, ...laLigaTeams(), ...premierLeagueTeams(), ...bundesligaTeams()] : teams
+  return format === '2x20' ? [...teams, ...foreignBaseTeams()] : teams
+}
+
+/** Clubes das ligas estrangeiras (La Liga, Premier League e Bundesliga), com elencos, técnicos e escudos reais. */
+export function foreignBaseTeams(): Team[] {
+  return [...laLigaTeams(), ...premierLeagueTeams(), ...bundesligaTeams()]
+}
+
+/** Liga base inteira como arquivo de liga (séries e, no 2×20, as ligas estrangeiras), para abrir no editor. */
+export function baseLeagueFile(base: LeagueBase = getLeagueBase(), format: LeagueFormat = getLeagueFormat()): LeagueFile {
+  return teamsToLeagueFile(baseLeagueTeams(base, format), { name: LEAGUE_BASE_LABELS[base] })
 }
 
 /**

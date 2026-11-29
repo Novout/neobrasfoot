@@ -1,6 +1,6 @@
 import type { DefRole, DivisionId, Position, Team } from '../types/game'
 import {
-  ALL_DIVISIONS, DIVISION_LABELS, formatOfTeams, isLeagueFormat, LEAGUE_FORMAT_LABELS, LEAGUE_FORMATS, MAX_PLAYER_OVERALL,
+  ALL_DIVISIONS, DIVISION_LABELS, FOREIGN_DIVISIONS, FOREIGN_LEAGUE_SIZE, formatOfTeams, isLeagueFormat, LEAGUE_FORMAT_LABELS, LEAGUE_FORMATS, MAX_PLAYER_OVERALL,
   MIN_PLAYER_OVERALL, type LeagueFormat,
 } from './divisions'
 import { FOOT_LABELS, isFoot, playerFoot, type Foot } from './feet'
@@ -84,7 +84,7 @@ export function teamsToLeagueFile(teams: Team[], info: { name?: string; author?:
     exportedAt: new Date().toISOString(),
     ...metaFields(info),
     divisionFormat: formatOfTeams(teams),
-    teams: ALL_DIVISIONS.flatMap((d) => teams.filter((t) => t.division === d)).map((t) => ({
+    teams: [...ALL_DIVISIONS, ...FOREIGN_DIVISIONS].flatMap((d) => teams.filter((t) => t.division === d)).map((t) => ({
       id: t.id,
       name: t.name,
       shortName: t.shortName,
@@ -166,7 +166,9 @@ export function parseLeagueFile(text: string): ParseResult {
     usedNames.add(name.toLowerCase())
 
     const division = item.division as DivisionId
-    if (!ALL_DIVISIONS.includes(division)) return fail('"division" precisa ser "A", "B", "C" ou "D".')
+    if (!ALL_DIVISIONS.includes(division) && !FOREIGN_DIVISIONS.includes(division)) {
+      return fail('"division" precisa ser "A", "B", "C" ou "D" (séries) ou "ESP", "ENG" ou "GER" (La Liga, Premier League, Bundesliga).')
+    }
 
     let id = typeof item.id === 'string' && item.id.trim() ? slugify(item.id) : slugify(name)
     if (!id) id = `clube-${index + 1}`
@@ -256,6 +258,16 @@ export function parseLeagueFile(text: string): ParseResult {
       if (count) errors.push(`No formato ${LEAGUE_FORMAT_LABELS[divisionFormat]} não existe a ${DIVISION_LABELS[d]} (tem ${count} clube(s)).`)
     } else if (count !== rules.teamsPerDivision) {
       errors.push(`A ${DIVISION_LABELS[d]} precisa ter exatamente ${rules.teamsPerDivision} clubes (tem ${count}).`)
+    }
+  }
+  // Ligas estrangeiras (opcionais): só no 2×20, que tem as mesmas 38 rodadas, e com o número de clubes da liga real.
+  for (const d of FOREIGN_DIVISIONS) {
+    const count = teams.filter((t) => t.division === d).length
+    if (!count) continue
+    if (divisionFormat !== '2x20') {
+      errors.push(`A ${DIVISION_LABELS[d]} só existe no formato ${LEAGUE_FORMAT_LABELS['2x20']} (tem ${count} clube(s)).`)
+    } else if (count !== FOREIGN_LEAGUE_SIZE[d]) {
+      errors.push(`A ${DIVISION_LABELS[d]} precisa ter exatamente ${FOREIGN_LEAGUE_SIZE[d]} clubes (tem ${count}), ou nenhum para ficar de fora.`)
     }
   }
 
