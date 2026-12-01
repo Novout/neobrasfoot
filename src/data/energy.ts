@@ -26,9 +26,17 @@ export const SUB_ENTRY_ENERGY = 8
 /** Energia gasta num treino (15). */
 export const TRAINING_ENERGY = 12
 
-/** Desgaste de uma partida inteira para o jogador (estrelas gastam menos). */
-export function matchEnergyCost(p: Pick<Player, 'age' | 'star'>) {
-  return energyCost(p.age >= VETERAN_AGE ? VETERAN_MATCH_ENERGY : MATCH_ENERGY, p.star)
+/**
+ * Goleiros correm bem menos que os jogadores de linha: gastam esta fração do desgaste normal numa partida.
+ * A recuperação de quem jogou é proporcional ao gasto, então o cansaço que sobra de um jogo para o outro
+ * também cai na mesma proporção.
+ */
+export const GOALKEEPER_ENERGY_FACTOR = 0.5
+
+/** Desgaste de uma partida inteira para o jogador (estrelas e goleiros gastam menos). */
+export function matchEnergyCost(p: Pick<Player, 'age' | 'star'> & Partial<Pick<Player, 'position'>>) {
+  const base = p.age >= VETERAN_AGE ? VETERAN_MATCH_ENERGY : MATCH_ENERGY
+  return energyCost(p.position === 'GOL' ? Math.round(base * GOALKEEPER_ENERGY_FACTOR) : base, p.star)
 }
 
 /** Desgaste real de um jogo inteiro, já com as habilidades (ex.: Fôlego gasta 30% menos). */
