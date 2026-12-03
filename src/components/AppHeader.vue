@@ -36,6 +36,7 @@ function goToMenu() {
       <RouterLink :to="{ name: 'dashboard' }">Principal</RouterLink>
       <RouterLink :to="{ name: 'clubs' }">Clubes</RouterLink>
       <RouterLink :to="{ name: 'trophies' }">Troféus</RouterLink>
+      <RouterLink :to="{ name: 'training' }">Treinamento</RouterLink>
       <RouterLink :to="{ name: 'market' }">
         Mercado
         <span v-if="game.transferOffers.length" class="nav-badge" :title="`${game.transferOffers.length} proposta(s) recebida(s)`">

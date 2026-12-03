@@ -13,7 +13,7 @@ import TeamBadge from '../components/TeamBadge.vue'
 import { DIVISION_LABELS, DIVISIONS, isForeignDivision, LEAGUE_DIVISIONS, relegatesFrom, tableZone } from '../data/divisions'
 import { stadiumUpkeep } from '../data/stadium'
 import { POSITION_ORDER } from '../data/tactics'
-import { askingPriceOf, canTrain, marketValue, trainingEnergyCost, useGameStore } from '../stores/game'
+import { askingPriceOf, marketValue, useGameStore } from '../stores/game'
 import { useMatchStore } from '../stores/match'
 import { useTransferStore } from '../stores/transfers'
 import type { DivisionId, Player, Position } from '../types/game'
@@ -186,15 +186,6 @@ function standingPoints(row: { wins: number; draws: number }) {
               <td class="num col-value">{{ formatMoney(marketValue(p)) }}</td>
               <!-- Ações em ícones (o nome de cada uma fica no title/aria-label) para a tabela caber sem rolagem. -->
               <td class="actions">
-                <button
-                  class="btn btn--sm icon-btn"
-                  :disabled="game.trainedThisRound.includes(p.id) || !canTrain(p)"
-                  :title="`Treinar: chance de evoluir; gasta ${trainingEnergyCost(p)} de energia (1x por rodada)`"
-                  aria-label="Treinar"
-                  @click="game.trainPlayer(p.id)"
-                >
-                  🏋️
-                </button>
                 <button
                   v-if="!p.loan"
                   class="btn btn--sm btn--ghost icon-btn"

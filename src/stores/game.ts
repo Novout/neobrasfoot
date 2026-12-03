@@ -61,6 +61,7 @@ import { clamp, createRng, formatMoney, hashString } from '../utils/random'
 import { persistRefs, updateSaveSummary } from '../utils/storage'
 import { defaultStartYear, seasonCalendar, seasonYear as yearOfSeason, type CalendarEntry, type IsoDate } from '../data/calendar'
 import { loanHeadline, matchHeadlines, MAX_HEADLINES, pressHeadline, saleHeadline, type Headline } from '../data/headlines'
+import { applyTraining, TRAINING_TARGETS, type TrainingResult } from '../data/training'
 import { buildPressConference, pressTotals, SKIP_PENALTY, type PressConference } from '../data/pressConference'
 
 /** Torneios de clubes com grupos e mata-mata. */
@@ -1154,6 +1155,36 @@ export const useGameStore = defineStore('game', () => {
       player.morale = clamp(player.morale + 3, 0, 100)
       addNews(`${player.name} evoluiu no treino (OVR ${player.overall}).`)
     }
+  }
+
+  /** Jogador com treino individual em andamento (o minigame começou e ainda não terminou). Não é salvo. */
+  const activeTraining = ref<string | null>(null)
+
+  /**
+   * Começa o treino individual: conta como o treino da rodada do jogador e gasta a energia já na largada
+   * (sair no meio não devolve a vez). Retorna false se ele não pode treinar agora.
+   */
+  function startTraining(playerId: string) {
+    const player = findManagedPlayer(playerId)
+    if (!player || trainedThisRound.value.includes(playerId) || !canTrain(player)) return false
+    trainedThisRound.value.push(playerId)
+    player.energy = clamp(player.energy - trainingEnergyCost(player), 0, 100)
+    activeTraining.value = playerId
+    return true
+  }
+
+  /** Encerra o treino individual com os acertos do minigame e aplica a evolução ao jogador. */
+  function finishTraining(playerId: string, hits: number, targets = TRAINING_TARGETS): TrainingResult | null {
+    const player = findManagedPlayer(playerId)
+    if (!player || activeTraining.value !== playerId) return null
+    activeTraining.value = null
+    const result = applyTraining(player, hits, targets)
+    if (result.hits === result.targets) player.morale = clamp(player.morale + 3, 0, 100)
+    if (result.overallGained > 0) {
+      player.morale = clamp(player.morale + 2, 0, 100)
+      addNews(`${player.name} evoluiu no treino individual (OVR ${player.overall}).`)
+    }
+    return result
   }
 
   function restPlayer(playerId: string) {
@@ -2582,7 +2613,7 @@ export const useGameStore = defineStore('game', () => {
     seasonReview, projectedDivision, ensureJobOffers, managers, managerOf,
     confidence, confidenceLog, dismissal, expectedPosition, changeConfidence,
     pressConference, openPressConference, answerPress, finishPress, skipPress, acceptJobAfterDismissal, reactToTransfer,
-    addNews, addHeadlines, refreshAcademy, youthBlocker, promoteYouth, setShirtNumber, trainPlayer, restPlayer, toggleForSale, setAskingPrice,
+    addNews, addHeadlines, refreshAcademy, youthBlocker, promoteYouth, setShirtNumber, trainPlayer, activeTraining, startTraining, finishTraining, restPlayer, toggleForSale, setAskingPrice,
     roundsLeftInSeason, managedLoans, startLoan, endLoan,
     releaseBlocker, hasSquadRoom, transferPlayer,
     toggleStarter, setRole, substituteStarter, arrangeLine, autoSelectStarters, setFormation, setStyle, setMarking, teamStrength, tacticFor,

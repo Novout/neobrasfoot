@@ -54,6 +54,12 @@ const router = createRouter({
       meta: { requiresCareer: true, title: 'Mercado' },
     },
     {
+      path: '/treinamento',
+      name: 'training',
+      component: () => import('../views/TrainingView.vue'),
+      meta: { requiresCareer: true, title: 'Treinamento' },
+    },
+    {
       path: '/estadio',
       name: 'stadium',
       component: () => import('../views/StadiumView.vue'),

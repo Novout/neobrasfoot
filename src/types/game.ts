@@ -41,6 +41,8 @@ export interface Player {
    * Ausente = joga na própria posição.
    */
   role?: Position
+  /** Pontos de evolução acumulados no treino individual (0 a 99; a cada 100, +1 de OVR). Ausente = 0. */
+  trainingProgress?: number
   /** Presente enquanto o jogador está emprestado: ele fica no elenco de `toTeamId` e volta para o dono. */
   loan?: PlayerLoan
 }
