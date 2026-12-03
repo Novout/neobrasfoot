@@ -27,11 +27,11 @@ export const SUB_ENTRY_ENERGY = 8
 export const TRAINING_ENERGY = 12
 
 /**
- * Goleiros correm bem menos que os jogadores de linha: gastam esta fração do desgaste normal numa partida.
+ * Goleiros correm bem menos que os jogadores de linha: gastam esta fração do desgaste normal numa partida (0.5).
  * A recuperação de quem jogou é proporcional ao gasto, então o cansaço que sobra de um jogo para o outro
  * também cai na mesma proporção.
  */
-export const GOALKEEPER_ENERGY_FACTOR = 0.5
+export const GOALKEEPER_ENERGY_FACTOR = 0.3
 
 /** Desgaste de uma partida inteira para o jogador (estrelas e goleiros gastam menos). */
 export function matchEnergyCost(p: Pick<Player, 'age' | 'star'> & Partial<Pick<Player, 'position'>>) {

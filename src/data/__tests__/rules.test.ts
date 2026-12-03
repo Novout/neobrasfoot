@@ -204,13 +204,13 @@ describe('cansaço', () => {
     expect(Math.round(fullMatchDrain(cases[0]!)) - playedRecovery(cases[0]!)).toBeLessThanOrEqual(6)
   })
 
-  it('goleiros gastam cerca da metade da energia de um jogador de linha, mas ainda cansam', async () => {
+  it('goleiros gastam cerca de um terço da energia de um jogador de linha, mas ainda cansam', async () => {
     const { fullMatchDrain, matchEnergyCost, playedRecovery } = await import('../energy')
     for (const age of [24, 33]) {
       for (const star of [false, true]) {
         const outfield = matchEnergyCost({ age, star, position: 'MEI' })
         const keeper = matchEnergyCost({ age, star, position: 'GOL' })
-        expect(keeper, `${age} ${star}`).toBeLessThanOrEqual(Math.ceil(outfield / 2) + 1)
+        expect(keeper, `${age} ${star}`).toBeLessThanOrEqual(Math.ceil(outfield / 3) + 1)
         const gk = { id: 'g', position: 'GOL' as const, age, star }
         expect(Math.round(fullMatchDrain(gk)) - playedRecovery(gk), `${age} ${star}`).toBeGreaterThanOrEqual(1)
       }
