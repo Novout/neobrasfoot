@@ -2,12 +2,13 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import HalftimePanel from '../components/HalftimePanel.vue'
+import LivePitch from '../components/LivePitch.vue'
 import PenaltyPanel from '../components/PenaltyPanel.vue'
 import StarMark from '../components/StarMark.vue'
 import TeamBadge from '../components/TeamBadge.vue'
 import { DIVISION_LABELS, LEAGUE_DIVISIONS } from '../data/divisions'
 import { clockLabel } from '../data/stoppage'
-import type { DivisionId, LiveMatch, MatchEventType, MatchVenue } from '../types/game'
+import type { DivisionId, LiveMatch, MatchEvent, MatchEventType, MatchVenue } from '../types/game'
 import { useGameStore } from '../stores/game'
 import { useMatchStore } from '../stores/match'
 import { playGoalAgainst, playGoalFor, soundMuted } from '../utils/sounds'
@@ -94,6 +95,27 @@ function lastEvent(m: LiveMatch) {
     team: game.getTeam(e.teamId)?.shortName ?? '',
     detail,
   }
+}
+
+/** Lances do jogo principal separados por tipo, para o painel ao lado do campo. */
+const EVENT_GROUPS: { key: string; icon: string; title: string; types: MatchEventType[] }[] = [
+  { key: 'gols', icon: '⚽', title: 'Gols', types: ['gol', 'penalti-perdido'] },
+  { key: 'cartoes', icon: '🟨', title: 'Cartões', types: ['amarelo', 'vermelho'] },
+  { key: 'subs', icon: '🔄', title: 'Substituições', types: ['sub'] },
+  { key: 'lesoes', icon: '🩹', title: 'Lesões', types: ['lesao'] },
+]
+function eventGroups(m: LiveMatch) {
+  return EVENT_GROUPS.map((g) => ({ ...g, events: m.events.filter((e) => g.types.includes(e.type)) }))
+}
+
+/** Detalhe curto de cada lance no painel. */
+function eventNote(e: MatchEvent) {
+  if (e.type === 'gol' && e.penalty) return ' (pênalti)'
+  if (e.type === 'penalti-perdido') return e.savedBy ? ` perdeu o pênalti (defesa de ${e.savedBy})` : ' perdeu o pênalti (para fora)'
+  if (e.type === 'vermelho' && e.secondYellow) return ' (2º amarelo)'
+  if (e.type === 'lesao') return ` (fora ${e.games} jogo${(e.games ?? 1) > 1 ? 's' : ''})`
+  if (e.type === 'sub') return e.replacesInjured ? ` (no lugar de ${e.outName}, lesionado)` : e.outName ? ` (sai ${e.outName})` : ' (vaga de lesionado)'
+  return ''
 }
 
 function redCards(m: LiveMatch, teamId: string) {
@@ -260,21 +282,6 @@ onBeforeUnmount(() => {
             <span class="team-name">{{ game.getTeam(m.awayId)?.name }}</span>
           </div>
         </div>
-        <p v-if="m.venue" class="venue">
-          🏟️ <span class="venue__name">{{ m.venue.name }}</span>
-          <span class="venue__crowd" :title="`Capacidade: ${m.venue.capacity.toLocaleString('pt-BR')} lugares`">
-            · {{ m.venue.attendance.toLocaleString('pt-BR') }} torcedores
-            <span class="muted">({{ occupancy(m.venue) }}%)</span>
-            <span v-if="occupancy(m.venue) >= 100" class="sold-out">lotado</span>
-          </span>
-        </p>
-        <p v-if="m.fouls" class="match-stats">
-          <span title="Faltas cometidas (mandante x visitante)">Faltas {{ m.fouls.home }} x {{ m.fouls.away }}</span>
-          <span v-if="m.added?.first !== undefined" class="muted" title="Acréscimos de cada tempo">
-            · Acréscimos: 1º +{{ m.added.first }}<template v-if="m.added.second !== undefined"> · 2º +{{ m.added.second }}</template>
-          </span>
-          <span v-if="matchClock(m)" class="match-clock">{{ matchClock(m) }}</span>
-        </p>
         <div v-if="m.shootout?.length" class="shootout-line" title="Disputa de pênaltis">
           <span v-for="side in [m.homeId, m.awayId]" :key="side" class="shootout-line__side">
             <span v-for="(k, i) in m.shootout.filter((x) => x.teamId === side)" :key="i" :class="k.scored ? 'good' : 'bad'" :title="k.playerName">
@@ -282,16 +289,48 @@ onBeforeUnmount(() => {
             </span>
           </span>
         </div>
-        <ul v-if="m.events.length" class="events">
-          <li v-for="(e, i) in m.events" :key="i" :class="e.teamId === m.homeId ? 'home' : 'away'">
-            {{ EVENT_ICONS[e.type] }} {{ clockLabel(e.minute, e.extra) }} {{ e.playerName }}<StarMark :star="e.star" />
-            <small v-if="e.type === 'gol' && e.penalty" class="muted"> (pênalti)</small>
-            <small v-else-if="e.type === 'penalti-perdido'" class="muted"> perdeu o pênalti{{ e.savedBy ? ` (defesa de ${e.savedBy})` : ' (para fora)' }}</small>
-            <small v-else-if="e.type === 'vermelho' && e.secondYellow" class="muted"> (2º amarelo)</small>
-            <small v-else-if="e.type === 'lesao'" class="muted"> (fora {{ e.games }} jogo{{ (e.games ?? 1) > 1 ? 's' : '' }})</small>
-            <small v-else-if="e.type === 'sub'" class="muted"> {{ e.replacesInjured ? `(no lugar de ${e.outName}, lesionado)` : e.outName ? `(sai ${e.outName})` : '(vaga de lesionado)' }}</small>
-          </li>
-        </ul>
+
+        <!-- Campo ao vivo à esquerda; à direita, os dados da partida. -->
+        <div class="live">
+          <LivePitch :match="m" />
+          <aside class="live-data">
+            <div class="live-data__scroll">
+              <section v-if="m.venue" class="data-block">
+                <h4>🏟️ Estádio</h4>
+                <p class="data-venue">{{ m.venue.name }}</p>
+                <p class="muted" :title="`Capacidade: ${m.venue.capacity.toLocaleString('pt-BR')} lugares`">
+                  {{ m.venue.attendance.toLocaleString('pt-BR') }} torcedores ({{ occupancy(m.venue) }}%)
+                  <span v-if="occupancy(m.venue) >= 100" class="sold-out">lotado</span>
+                </p>
+                <p v-if="m.fouls" class="muted">
+                  Faltas {{ m.fouls.home }} x {{ m.fouls.away }}
+                  <template v-if="m.added?.first !== undefined">
+                    · Acrésc. 1º +{{ m.added.first }}<template v-if="m.added.second !== undefined"> · 2º +{{ m.added.second }}</template>
+                  </template>
+                  <span v-if="matchClock(m)" class="match-clock">{{ matchClock(m) }}</span>
+                </p>
+              </section>
+
+              <section v-for="group in eventGroups(m)" :key="group.key" class="data-block">
+                <h4>
+                  {{ group.icon }} {{ group.title }}
+                  <span class="data-count">{{ group.events.length }}</span>
+                </h4>
+                <ul v-if="group.events.length" class="data-list">
+                  <li v-for="(e, i) in group.events" :key="i">
+                    <TeamBadge :team="game.getTeam(e.teamId)!" :size="16" />
+                    <span class="data-clock">{{ clockLabel(e.minute, e.extra) }}</span>
+                    <span class="data-player">
+                      {{ EVENT_ICONS[e.type] }} {{ e.playerName }}<StarMark :star="e.star" />
+                      <small v-if="eventNote(e)" class="muted">{{ eventNote(e) }}</small>
+                    </span>
+                  </li>
+                </ul>
+                <p v-else class="muted data-empty">Nenhum ainda</p>
+              </section>
+            </div>
+          </aside>
+        </div>
       </article>
     </section>
 
@@ -413,15 +452,6 @@ onBeforeUnmount(() => {
   font-size: 0.75rem;
   font-weight: 700;
 }
-.match-stats {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.3rem;
-  margin: 0.25rem 0 0;
-  font-size: 0.78rem;
-  color: var(--muted);
-}
 .match-clock {
   margin-left: auto;
   padding: 0 0.35rem;
@@ -453,16 +483,6 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 0.4rem;
   align-items: center;
-}
-.venue {
-  margin: 0.5rem 0 0;
-  text-align: center;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-.venue__name {
-  color: var(--text);
-  font-weight: 600;
 }
 .sold-out {
   margin-left: 0.3rem;
@@ -502,9 +522,93 @@ onBeforeUnmount(() => {
   padding: 0.6rem 1rem;
   transition: background-color 0.4s;
 }
-.match--mine .events {
-  max-height: 5.2rem;
+/* Campo ao vivo (2/3) e dados da partida (1/3); o painel acompanha a altura do campo e rola por dentro. */
+.live {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+}
+.live-data {
+  position: relative;
+  min-height: 12rem;
+}
+.live-data__scroll {
+  position: absolute;
+  inset: 0;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding-right: 0.25rem;
+}
+.data-block {
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: 0.78rem;
+}
+.data-block h4 {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0 0 0.3rem;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.data-block p {
+  margin: 0.1rem 0 0;
+}
+.data-block .match-clock {
+  margin-left: 0.3rem;
+}
+.data-venue {
+  font-weight: 600;
+}
+.data-count {
+  margin-left: auto;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.7rem;
+}
+.data-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.data-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+.data-clock {
+  min-width: 2.4rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.data-player {
+  min-width: 0;
+}
+.data-empty {
+  font-size: 0.72rem;
+}
+@media (max-width: 760px) {
+  .live {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .live-data {
+    min-height: 0;
+  }
+  .live-data__scroll {
+    position: static;
+  }
 }
 
 /* Painel com todos os jogos: uma coluna só, as séries uma embaixo da outra. */
