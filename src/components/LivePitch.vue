@@ -33,6 +33,12 @@ const WALL_DISTANCE = 9.15
 const PENALTY_DEPTH = (L - 11) / L
 /** Distância do marcador ao atacante na área (entre ele e o gol), em metros: perto, sem esconder a camisa. */
 const MARK_GAP = 2.2
+/** Raio da camisa no campo, em metros. */
+const SHIRT_RADIUS = 2
+/** Distância mínima entre dois jogadores (centro a centro): as camisas não se sobrepõem. */
+const MIN_GAP = SHIRT_RADIUS * 2 + 0.3
+/** Passadas do ajuste que afasta jogadores colados (poucas bastam para 22). */
+const SEPARATION_PASSES = 16
 /** Chance de um ataque bem fundo virar escanteio (encenação). */
 const CORNER_CHANCE = 0.3
 /** Parte dos gols de jogo corrido mostrada como cabeçada depois de escanteio. */
@@ -314,7 +320,7 @@ function freeKickLayout(attacker: Side, depth: number, lane: number, rng: Rng): 
     const wallSize = depth >= 0.75 ? 4 : 3
     const wall = [...def.MEI, ...def.ATA].slice(0, wallSize)
     wall.forEach((p, i) => {
-      const off = (i - (wall.length - 1) / 2) * 1.1
+      const off = (i - (wall.length - 1) / 2) * MIN_GAP
       spots.set(p.id, { x: ball.x + ux * WALL_DISTANCE - uy * off, y: ball.y + uy * WALL_DISTANCE + ux * off })
     })
     // Na área: atacantes e zagueiros de quem cobra, marcados pela defesa.
@@ -369,7 +375,7 @@ function penaltyLayout(attacker: Side, takerId: string | null, outcome: 'pending
   }
   // Duas fileiras irregulares na entrada da área (fora dela e da meia-lua).
   crowd.forEach((p, i) =>
-    spots.set(p.id, at(0.805 - (i % 2) * 0.04 + (rng.next() - 0.5) * 0.02, 0.2 + spread(i, crowd.length) * 0.6 + (rng.next() - 0.5) * 0.03)),
+    spots.set(p.id, at(0.805 - (i % 2) * 0.045 + (rng.next() - 0.5) * 0.01, 0.06 + spread(i, crowd.length) * 0.88)),
   )
   // Goleiro na linha; na defesa, caído para o lado da bola.
   const diveLane = rng.next() < 0.5 ? 0.45 : 0.55
@@ -429,6 +435,52 @@ function shirtLabel(p: Player) {
   return p.number !== undefined ? String(p.number) : p.name.slice(0, 1)
 }
 
+/**
+ * Afasta jogadores colados até ficarem a pelo menos MIN_GAP um do outro (cada lance arma as posições sem
+ * olhar os vizinhos: marcador em cima do atacante, barreira, fila do pênalti). Quem está com a bola e os
+ * goleiros ficam onde estão; os outros abrem espaço. Determinístico: mesma cena, mesmo resultado.
+ */
+function separate(list: Dot[], pinned: Set<string>) {
+  for (let pass = 0; pass < SEPARATION_PASSES; pass++) {
+    let moved = false
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i]!
+        const b = list[j]!
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        let d = Math.hypot(dx, dy)
+        if (d >= MIN_GAP) continue
+        if (d < 0.01) {
+          // Exatamente no mesmo ponto: separa num ângulo fixo pelo par.
+          const angle = ((i * 7 + j * 13) % 360) * (Math.PI / 180)
+          dx = Math.cos(angle)
+          dy = Math.sin(angle)
+          d = 1
+        }
+        const push = MIN_GAP - Math.max(d, 0.01)
+        const aFixed = pinned.has(a.id)
+        const bFixed = pinned.has(b.id)
+        if (aFixed && bFixed) continue
+        const shareA = aFixed ? 0 : bFixed ? 1 : 0.5
+        const shareB = 1 - shareA
+        a.x -= (dx / d) * push * shareA
+        a.y -= (dy / d) * push * shareA
+        b.x += (dx / d) * push * shareB
+        b.y += (dy / d) * push * shareB
+        moved = true
+      }
+    }
+    // Ninguém sai do campo (o goleiro pode ficar sobre a linha do gol).
+    for (const d of list) {
+      d.x = clamp(d.x, 0.5, L - 0.5)
+      d.y = clamp(d.y, SHIRT_RADIUS * 0.5, W - SHIRT_RADIUS * 0.5)
+    }
+    if (!moved) break
+  }
+  return list
+}
+
 const dots = computed<Dot[]>(() => {
   const list: Dot[] = []
   for (const side of ['home', 'away'] as const) {
@@ -440,7 +492,9 @@ const dots = computed<Dot[]>(() => {
       }
     }
   }
-  return list
+  const pinned = new Set(list.filter((d) => d.keeper).map((d) => d.id))
+  if (layout.value.carrierId) pinned.add(layout.value.carrierId)
+  return separate(list, pinned)
 })
 
 const ball = computed(() => ({ ...layout.value.ball, carrierId: layout.value.carrierId }))
@@ -525,7 +579,7 @@ const attackLabel = computed(() => {
         :style="{ transform: `translate(${d.x}px, ${d.y}px)` }"
       >
         <title>{{ d.name }}</title>
-        <circle r="2" :fill="d.keeper ? kits[d.side].keeper : kits[d.side].fill" class="shirt" />
+        <circle :r="SHIRT_RADIUS" :fill="d.keeper ? kits[d.side].keeper : kits[d.side].fill" class="shirt" />
         <text y="0.7" :fill="d.keeper ? '#111' : kits[d.side].ink">{{ d.label }}</text>
       </g>
 
