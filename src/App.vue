@@ -7,7 +7,7 @@ const route = useRoute()
 </script>
 
 <template>
-  <AppHeader v-if="route.meta.requiresCareer" />
+  <AppHeader v-if="route.meta.requiresCareer && !route.meta.hideHeader" />
   <p v-if="storageFull" class="storage-full" role="alert">
     ⚠️ O espaço do navegador acabou e o último progresso não foi salvo.
     <RouterLink :to="{ name: 'home' }">Apague um save antigo</RouterLink> no menu inicial.

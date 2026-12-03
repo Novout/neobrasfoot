@@ -66,6 +66,8 @@ const spectating = computed(() => (game.nextEvent === 'cup' || game.nextEvent ==
 const canPlay = computed(() => spectating.value || (problems.value.length === 0 && !!game.nextFixture))
 
 function play() {
+  // Rodada já em andamento (voltou pelo navegador): retoma a partida em vez de sortear tudo de novo.
+  if (match.isReady) return router.push({ name: 'matches' })
   if (!canPlay.value) return
   match.setupRound()
   router.push({ name: 'matches' })

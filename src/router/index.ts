@@ -6,6 +6,8 @@ import HomeView from '../views/HomeView.vue'
 declare module 'vue-router' {
   interface RouteMeta {
     requiresCareer?: boolean
+    /** Esconde o cabeçalho com as abas (na partida, para não sair dela no meio e reiniciar a rodada). */
+    hideHeader?: boolean
     title?: string
   }
 }
@@ -133,7 +135,7 @@ const router = createRouter({
       path: '/partidas',
       name: 'matches',
       component: () => import('../views/MatchView.vue'),
-      meta: { requiresCareer: true, title: 'Partidas' },
+      meta: { requiresCareer: true, title: 'Partidas', hideHeader: true },
       beforeEnter: () => {
         if (!useMatchStore().isReady) return { name: 'pre-match' }
       },
