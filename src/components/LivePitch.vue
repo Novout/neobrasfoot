@@ -24,7 +24,7 @@ const props = defineProps<{ match: LiveMatch }>()
 const game = useGameStore()
 const live = useMatchStore()
 
-// Campo em metros (105 x 68): o mandante ataca da esquerda para a direita.
+// Campo em metros (105 x 68): no 1º tempo o mandante ataca da esquerda para a direita; no 2º, os lados trocam.
 const L = 105
 const W = 68
 /** Distância da barreira até a bola. */
@@ -109,6 +109,17 @@ const other = (s: Side): Side => (s === 'home' ? 'away' : 'home')
 const teamIdOf = (s: Side) => (s === 'home' ? props.match.homeId : props.match.awayId)
 const shortOf = (s: Side) => (s === 'home' ? home.value?.shortName : away.value?.shortName) ?? ''
 
+/**
+ * Lado de cada time: no 1º tempo o mandante ataca para a direita; no 2º os times trocam de campo.
+ * No intervalo a tela ainda mostra o 1º tempo (os times trocam ao começar o 2º, deslizando pelo campo).
+ */
+const secondHalf = computed(() => live.period === 2)
+const attacksRight = (side: Side) => (side === 'home') !== secondHalf.value
+/** Sentido do ataque no eixo x: +1 para a direita, -1 para a esquerda. */
+const dirOf = (side: Side) => (attacksRight(side) ? 1 : -1)
+/** Time que está do lado esquerdo da tela (as etiquetas do topo seguem o campo). */
+const leftSide = computed<Side>(() => (secondHalf.value ? 'away' : 'home'))
+
 /** Minuto na tela (tempo, minuto e acréscimo). */
 const stampKey = computed(() => `${live.period}:${live.minute}:${live.extra}`)
 
@@ -167,9 +178,9 @@ const scene = computed<Scene>(() => {
 /** Posição em campo pela profundidade no sentido do ataque do time e pela faixa lateral (0 = esquerda de quem ataca). */
 function toPitch(side: Side, depth: number, lane: number): Point {
   return {
-    x: side === 'home' ? depth * L : L - depth * L,
-    // Esquerda de quem ataca: em cima para o mandante (ataca para a direita), embaixo para o visitante.
-    y: side === 'home' ? lane * W : W - lane * W,
+    x: attacksRight(side) ? depth * L : L - depth * L,
+    // Esquerda de quem ataca: em cima para quem ataca para a direita, embaixo para quem ataca para a esquerda.
+    y: attacksRight(side) ? lane * W : W - lane * W,
   }
 }
 /** Ponto do gol que o time ataca. */
@@ -249,7 +260,7 @@ function playLayout(attacker: Side, depth: number, lane: number, rng: Rng): Layo
       }
     }
   }
-  const dir = attacker === 'home' ? 1 : -1
+  const dir = dirOf(attacker)
   const at = carrierId ? spots.get(carrierId)! : toPitch(attacker, depth, lane)
   return { spots, ball: { x: at.x + dir * 1.4, y: at.y + 0.6 }, carrierId }
 }
@@ -264,13 +275,13 @@ function cornerLayout(attacker: Side, top: boolean, rng: Rng): Layout {
   const def = linesOf(defender)
   const at = (d: number, l: number) => toPitch(attacker, d, l)
   // Bandeira: faixa 0/1 na visão de quem ataca (em cima ou embaixo na tela).
-  const flagLane = (attacker === 'home') === top ? 0 : 1
+  const flagLane = attacksRight(attacker) === top ? 0 : 1
   const flag = at(1, flagLane)
-  const ball = { x: flag.x + (attacker === 'home' ? -0.6 : 0.6), y: flag.y + (flag.y < W / 2 ? 0.6 : -0.6) }
+  const ball = { x: flag.x - dirOf(attacker) * 0.6, y: flag.y + (flag.y < W / 2 ? 0.6 : -0.6) }
 
   // Cobrador: um meia (ou quem houver); fica atrás da bola.
   const taker = att.MEI[0] ?? att.ATA[0] ?? att.DEF[0]
-  if (taker) spots.set(taker.id, { x: ball.x + (attacker === 'home' ? -1.4 : 1.4), y: ball.y + (ball.y < W / 2 ? -0.8 : 0.8) })
+  if (taker) spots.set(taker.id, { x: ball.x - dirOf(attacker) * 1.4, y: ball.y + (ball.y < W / 2 ? -0.8 : 0.8) })
   // Na área: atacantes, os outros meias (menos um, que fica na entrada da área) e os zagueiros.
   const mids = att.MEI.filter((p) => p !== taker)
   const edge = mids.pop()
@@ -288,7 +299,7 @@ function cornerLayout(attacker: Side, top: boolean, rng: Rng): Layout {
   // Defesa: goleiro na linha, perto da trave do lado da bola; defensores e meias marcando (entre o atacante e o gol).
   def.GOL.forEach((p) => spots.set(p.id, at(0.985, 0.5 + (flagLane - 0.5) * 0.08)))
   const markers = [...def.DEF, ...def.MEI]
-  const toward = attacker === 'home' ? MARK_GAP : -MARK_GAP
+  const toward = dirOf(attacker) * MARK_GAP
   markers.forEach((p, i) => {
     const target = boxSpots[i]
     // Quem sobra protege a pequena área.
@@ -309,7 +320,7 @@ function freeKickLayout(attacker: Side, depth: number, lane: number, rng: Rng): 
   const at = (d: number, l: number) => toPitch(attacker, d, l)
   // Cobrador: um meia, logo atrás da bola.
   const kicker = att.MEI[0] ?? att.ATA[0] ?? att.DEF[0]
-  const back = attacker === 'home' ? -1.6 : 1.6
+  const back = -dirOf(attacker) * 1.6
   if (kicker) spots.set(kicker.id, { x: ball.x + back, y: ball.y - 0.6 })
   if (depth >= 0.6) {
     // Barreira entre a bola e o gol, de quem defende no meio e no ataque.
@@ -330,7 +341,7 @@ function freeKickLayout(attacker: Side, depth: number, lane: number, rng: Rng): 
       spots.set(p.id, pt)
       return pt
     })
-    const toward = attacker === 'home' ? MARK_GAP : -MARK_GAP
+    const toward = dirOf(attacker) * MARK_GAP
     const markers = [...def.DEF, ...[...def.MEI, ...def.ATA].slice(wallSize)]
     markers.forEach((p, i) => {
       const target = boxSpots[i]
@@ -360,7 +371,7 @@ function penaltyLayout(attacker: Side, takerId: string | null, outcome: 'pending
   const spot = at(PENALTY_DEPTH, 0.5)
   const outfield = [...att.ATA, ...att.MEI, ...att.DEF]
   const taker = outfield.find((p) => p.id === takerId) ?? att.ATA[0] ?? outfield[0]
-  const toGoal = attacker === 'home' ? 1 : -1
+  const toGoal = dirOf(attacker)
   if (taker) spots.set(taker.id, outcome === 'pending' ? { x: spot.x - toGoal * 2.6, y: spot.y + 1.2 } : { x: spot.x + toGoal * 1, y: spot.y })
   att.GOL.forEach((p) => spots.set(p.id, at(0.04, 0.5)))
   // Zagueiros de quem cobra ficam para trás; os demais na entrada da área, dos dois times, intercalados.
@@ -403,7 +414,7 @@ function goalLayout(attacker: Side, scorerId: string | null, header: boolean, de
   const at = header ? toPitch(attacker, 0.94, shotLane) : toPitch(attacker, (L - 9) / L, shotLane)
   if (scorer) layout.spots.set(scorer.id, at)
   const goalLine = goalOf(attacker)
-  const toGoal = attacker === 'home' ? 1 : -1
+  const toGoal = dirOf(attacker)
   return {
     spots: layout.spots,
     ball: { x: goalLine.x + toGoal * 0.8, y: clamp(W / 2 + (at.y - W / 2) * 0.12, W / 2 - 3, W / 2 + 3) },
@@ -540,7 +551,7 @@ const attackLabel = computed(() => {
   const s = scene.value
   if (s.kind === 'kickoff') return null
   const team = shortOf(s.attacker)
-  const arrow = (text: string) => (s.attacker === 'home' ? `${text} →` : `← ${text}`)
+  const arrow = (text: string) => (attacksRight(s.attacker) ? `${text} →` : `← ${text}`)
   if (s.kind === 'corner') return { text: arrow(`⛳ Escanteio para ${team}`), setPiece: true }
   if (s.kind === 'freekick') return { text: arrow(`Falta para ${team}`), setPiece: true }
   if (s.kind === 'penalty') return { text: arrow(`Pênalti para ${team}`), setPiece: true }
@@ -593,10 +604,10 @@ const attackLabel = computed(() => {
     </svg>
 
     <div class="live-pitch__top">
-      <span class="team-tag" :style="{ background: kits.home.fill, color: kits.home.ink }">{{ home?.shortName }}</span>
+      <span class="team-tag" :style="{ background: kits[leftSide].fill, color: kits[leftSide].ink }">{{ shortOf(leftSide) }}</span>
       <span v-if="attackLabel" class="attack" :class="{ 'attack--set': attackLabel.setPiece }">{{ attackLabel.text }}</span>
       <span v-else class="attack muted">{{ live.halftime ? 'Intervalo' : live.isFinished ? 'Fim de jogo' : 'Pontapé inicial' }}</span>
-      <span class="team-tag" :style="{ background: kits.away.fill, color: kits.away.ink }">{{ away?.shortName }}</span>
+      <span class="team-tag" :style="{ background: kits[other(leftSide)].fill, color: kits[other(leftSide)].ink }">{{ shortOf(other(leftSide)) }}</span>
     </div>
 
     <Transition name="banner">
