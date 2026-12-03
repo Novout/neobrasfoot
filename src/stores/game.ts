@@ -60,7 +60,8 @@ import type {
 import { clamp, createRng, formatMoney, hashString } from '../utils/random'
 import { persistRefs, updateSaveSummary } from '../utils/storage'
 import { defaultStartYear, seasonCalendar, seasonYear as yearOfSeason, type CalendarEntry, type IsoDate } from '../data/calendar'
-import { loanHeadline, matchHeadlines, MAX_HEADLINES, saleHeadline, type Headline } from '../data/headlines'
+import { loanHeadline, matchHeadlines, MAX_HEADLINES, pressHeadline, saleHeadline, type Headline } from '../data/headlines'
+import { buildPressConference, pressTotals, SKIP_PENALTY, type PressConference } from '../data/pressConference'
 
 /** Torneios de clubes com grupos e mata-mata. */
 type ClubTournament = 'libertadores' | 'champions'
@@ -253,6 +254,8 @@ export const useGameStore = defineStore('game', () => {
   const confidenceLog = ref<ConfidenceChange[]>([])
   /** Preenchido quando o técnico é demitido; o jogo fica na tela de demissão até ele escolher. */
   const dismissal = ref<Dismissal | null>(null)
+  /** Coletiva de imprensa esperando o técnico, depois de um jogo importante. */
+  const pressConference = ref<PressConference | null>(null)
 
   // Versão 2: introdução das divisões (saves de divisão única são descartados).
   persistRefs('career', {
@@ -261,7 +264,7 @@ export const useGameStore = defineStore('game', () => {
     confidence, confidenceLog, dismissal, headlines, academy, calendarStartYear, leagueResults, reserveTeams,
     seasonStats, bestXIHistory, libertadores, continentalTeams, libertadoresQualified,
     worldCup, nationalTeams, nationalJob, nationalOffers, nationalTactic, champions, europeanTeams, championsQualified,
-    clubWorldCup, guestTeams,
+    clubWorldCup, guestTeams, pressConference,
   }, 2)
 
   // O formato da liga (4×8 ou 2×20) vem dos próprios clubes da carreira salva.
@@ -633,6 +636,7 @@ export const useGameStore = defineStore('game', () => {
     tactic.value = { formation: '4-4-2', style: 'equilibrado', marking: 'media' }
     news.value = []
     headlines.value = []
+    pressConference.value = null
     bestXIHistory.value = []
     transferOffers.value = []
     transferHistory.value = []
@@ -999,6 +1003,86 @@ export const useGameStore = defineStore('game', () => {
 
     if (confidence.value.board <= 0) dismiss('A diretoria perdeu a confiança no seu trabalho.')
     else if (confidence.value.club <= 0) dismiss('A torcida e o elenco não aceitam mais o seu comando.')
+  }
+
+  // --- Coletiva de imprensa ---
+
+  /**
+   * Abre a coletiva depois de um jogo importante do técnico (chamada antes de processar a rodada, com a
+   * tabela e a fase ainda como estavam no jogo). Jogos comuns não têm coletiva.
+   */
+  function openPressConference(m: LiveMatch) {
+    const teamId = lineupTeamId.value
+    if (!teamId || dismissal.value || (m.homeId !== teamId && m.awayId !== teamId)) return
+    const isHome = m.homeId === teamId
+    const opponentId = isHome ? m.awayId : m.homeId
+    const league = m.competition === 'league'
+    const table = league ? sortedStandings.value : []
+    const positionOf = (id: string) => {
+      const i = table.findIndex((r) => r.teamId === id)
+      return i >= 0 ? i + 1 : undefined
+    }
+    const goals = new Map<string, { id: string; name: string; goals: number }>()
+    for (const e of m.events) {
+      if (e.type !== 'gol' || e.teamId !== teamId || !e.playerId) continue
+      const g = goals.get(e.playerId) ?? { id: e.playerId, name: e.playerName, goals: 0 }
+      g.goals++
+      goals.set(e.playerId, g)
+    }
+    const conference = buildPressConference({
+      season: season.value,
+      round: round.value + 1,
+      label: nextEventLabel.value,
+      competition: m.competition,
+      knockout: m.knockout ?? m.competition === 'cup',
+      national: coachingNational.value,
+      teamId,
+      opponentId,
+      opponentName: getTeam(opponentId)?.name ?? 'adversário',
+      goalsFor: isHome ? m.homeGoals : m.awayGoals,
+      goalsAgainst: isHome ? m.awayGoals : m.homeGoals,
+      penalties: m.penalties ? { for: isHome ? m.penalties.home : m.penalties.away, against: isHome ? m.penalties.away : m.penalties.home } : null,
+      ...(league
+        ? { position: positionOf(teamId), opponentPosition: positionOf(opponentId), divisionSize: table.length, roundsLeft: totalRounds.value - (round.value + 1) }
+        : {}),
+      scorers: [...goals.values()],
+      sentOff: m.events.filter((e) => e.type === 'vermelho' && e.teamId === teamId && e.playerId).map((e) => ({ id: e.playerId!, name: e.playerName })),
+      confidence: { ...confidence.value },
+    })
+    pressConference.value = conference
+  }
+
+  /** Escolhe a resposta de uma pergunta (uma vez só por pergunta). */
+  function answerPress(question: number, answer: number) {
+    const q = pressConference.value?.questions[question]
+    if (!q || q.chosen !== undefined || !q.answers[answer]) return
+    q.chosen = answer
+  }
+
+  /** Encerra a coletiva: aplica o efeito das respostas no moral e na confiança e vira notícia. */
+  function finishPress() {
+    const conf = pressConference.value
+    if (!conf || conf.questions.some((q) => q.chosen === undefined)) return
+    pressConference.value = null
+    const total = pressTotals(conf)
+    const team = getTeam(conf.teamId)
+    for (const p of team?.players ?? []) {
+      p.morale = clamp(p.morale + total.morale + (total.players.get(p.id) ?? 0), 0, 100)
+    }
+    addNews(`🎤 Coletiva depois do jogo contra o ${conf.opponentName} (${conf.scoreline}).`)
+    const first = conf.questions[0]!
+    addHeadlines([pressHeadline(conf, first.answers[first.chosen!]!.text, team?.name ?? '')])
+    // A confiança é do clube: na seleção, a coletiva mexe só no moral dos convocados.
+    if (!conf.national) changeConfidence(total.board, total.club, `Coletiva: ${conf.label}`)
+  }
+
+  /** Faltar à coletiva: sem efeito no moral, mas diretoria e torcida não gostam. */
+  function skipPress() {
+    const conf = pressConference.value
+    if (!conf) return
+    pressConference.value = null
+    addNews(`🎤 Você não foi à coletiva depois do jogo contra o ${conf.opponentName}.`)
+    if (!conf.national) changeConfidence(SKIP_PENALTY.board, SKIP_PENALTY.club, 'Faltou à coletiva de imprensa')
   }
 
   /** Posição que a diretoria espera: o ranking de reputação do clube dentro da série. */
@@ -2496,7 +2580,8 @@ export const useGameStore = defineStore('game', () => {
     homeAdvantage, setTicketPrice, upgradeBlocker, startStadiumUpgrade,
     getTeam, startCareer, startCustomCareer, nextSeason, endCareer,
     seasonReview, projectedDivision, ensureJobOffers, managers, managerOf,
-    confidence, confidenceLog, dismissal, expectedPosition, changeConfidence, acceptJobAfterDismissal, reactToTransfer,
+    confidence, confidenceLog, dismissal, expectedPosition, changeConfidence,
+    pressConference, openPressConference, answerPress, finishPress, skipPress, acceptJobAfterDismissal, reactToTransfer,
     addNews, addHeadlines, refreshAcademy, youthBlocker, promoteYouth, setShirtNumber, trainPlayer, restPlayer, toggleForSale, setAskingPrice,
     roundsLeftInSeason, managedLoans, startLoan, endLoan,
     releaseBlocker, hasSquadRoom, transferPlayer,

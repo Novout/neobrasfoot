@@ -100,6 +100,11 @@ function standingPoints(row: { wins: number; draws: number }) {
 <template>
   <div v-if="game.managedTeam" class="dashboard">
     <section class="dashboard__main">
+      <RouterLink v-if="game.pressConference" :to="{ name: 'press-conference' }" class="card press-alert">
+        🎤 <strong>A imprensa espera você</strong>
+        <span class="muted">Coletiva depois do jogo contra o {{ game.pressConference.opponentName }} ({{ game.pressConference.scoreline }})</span>
+        <span class="press-alert__go">Ir à coletiva →</span>
+      </RouterLink>
       <div class="card">
         <div class="squad-header">
           <h2>Elenco ({{ game.managedTeam.players.length }})</h2>
@@ -692,5 +697,23 @@ tr.mine td {
   gap: 0.35rem;
   max-height: 220px;
   overflow-y: auto;
+}
+.press-alert {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.75rem;
+  border-left: 3px solid #f97316;
+  color: var(--text);
+  text-decoration: none;
+}
+.press-alert:hover {
+  border-color: #f97316;
+}
+.press-alert__go {
+  margin-left: auto;
+  color: #fdba74;
+  font-weight: 700;
 }
 </style>

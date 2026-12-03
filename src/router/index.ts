@@ -133,6 +133,15 @@ const router = createRouter({
       },
     },
     {
+      path: '/coletiva',
+      name: 'press-conference',
+      component: () => import('../views/PressConferenceView.vue'),
+      meta: { requiresCareer: true, title: 'Coletiva de imprensa' },
+      beforeEnter: () => {
+        if (!useGameStore().pressConference) return { name: 'dashboard' }
+      },
+    },
+    {
       path: '/demitido',
       name: 'dismissed',
       component: () => import('../views/DismissedView.vue'),

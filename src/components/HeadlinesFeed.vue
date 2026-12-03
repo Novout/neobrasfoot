@@ -6,8 +6,8 @@ const props = defineProps<{ headlines: Headline[]; myTeamId: string | null }>()
 
 type Filter = 'todas' | 'jogos' | 'mercado'
 const FILTERS: Record<Filter, { label: string; kinds: HeadlineKind[] }> = {
-  todas: { label: 'Todas', kinds: ['goleada', 'zebra', 'venda', 'emprestimo'] },
-  jogos: { label: '⚽ Jogos', kinds: ['goleada', 'zebra'] },
+  todas: { label: 'Todas', kinds: ['goleada', 'zebra', 'coletiva', 'venda', 'emprestimo'] },
+  jogos: { label: '⚽ Jogos', kinds: ['goleada', 'zebra', 'coletiva'] },
   mercado: { label: '💰 Mercado', kinds: ['venda', 'emprestimo'] },
 }
 const filter = ref<Filter>('todas')
@@ -131,6 +131,9 @@ const isMine = (h: Headline) => !!props.myTeamId && h.teamIds.includes(props.myT
 }
 .item--emprestimo {
   border-left-color: #c084fc;
+}
+.item--coletiva {
+  border-left-color: #f97316;
 }
 .item--mine {
   outline: 1px solid var(--accent);

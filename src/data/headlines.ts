@@ -1,9 +1,10 @@
 import type { DivisionId, LiveMatch } from '../types/game'
 import { formatMoney } from '../utils/random'
 import { DIVISIONS } from './divisions'
+import type { PressConference } from './pressConference'
 
 /** Tipos de manchete do giro da rodada. */
-export type HeadlineKind = 'goleada' | 'zebra' | 'venda' | 'emprestimo'
+export type HeadlineKind = 'goleada' | 'zebra' | 'venda' | 'emprestimo' | 'coletiva'
 
 export interface Headline {
   id: string
@@ -19,8 +20,8 @@ export interface Headline {
   teamIds: string[]
 }
 
-export const HEADLINE_ICONS: Record<HeadlineKind, string> = { goleada: '⚽', zebra: '🦓', venda: '💰', emprestimo: '🔁' }
-export const HEADLINE_LABELS: Record<HeadlineKind, string> = { goleada: 'Goleada', zebra: 'Zebra', venda: 'Venda', emprestimo: 'Empréstimo' }
+export const HEADLINE_ICONS: Record<HeadlineKind, string> = { goleada: '⚽', zebra: '🦓', venda: '💰', emprestimo: '🔁', coletiva: '🎤' }
+export const HEADLINE_LABELS: Record<HeadlineKind, string> = { goleada: 'Goleada', zebra: 'Zebra', venda: 'Venda', emprestimo: 'Empréstimo', coletiva: 'Coletiva' }
 
 /** Diferença mínima de gols para ser goleada. */
 export const ROUT_MARGIN = 4
@@ -113,6 +114,20 @@ export interface TransferHeadlineInput {
   toName: string
   fromTeamId: string
   toTeamId: string
+}
+
+/** Manchete da coletiva do técnico: a primeira resposta vira a frase do dia. */
+export function pressHeadline(conf: PressConference, quote: string, teamName: string): Headline {
+  return {
+    id: `coletiva-${conf.id}`,
+    kind: 'coletiva',
+    season: conf.season,
+    round: conf.round,
+    context: conf.label,
+    title: `"${quote}"`,
+    text: `Técnico do ${teamName} na coletiva depois do ${conf.scoreline} contra o ${conf.opponentName}.`,
+    teamIds: [conf.teamId, conf.opponentId],
+  }
 }
 
 /** Manchete de venda, ou null se o valor não chama atenção. */

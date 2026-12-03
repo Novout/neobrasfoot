@@ -738,6 +738,8 @@ export const useMatchStore = defineStore('match', () => {
     finalWhistle()
     if (shootout.value) return
     const wasLeague = matches.value[0]?.competition === 'league'
+    // Coletiva do jogo importante: montada antes da rodada mudar a tabela e a fase.
+    if (managedMatch.value) useGameStore().openPressConference(managedMatch.value)
     useGameStore().applyRoundResults(matches.value)
     // Propostas de transferência chegam só após rodadas do campeonato (uma janela por rodada).
     if (wasLeague) {

@@ -183,7 +183,8 @@ function matchClock(m: LiveMatch) {
 
 function finishRound() {
   match.confirmRound()
-  router.push({ name: 'dashboard' })
+  // Jogo importante: o técnico vai à coletiva antes de voltar ao painel.
+  router.push({ name: game.pressConference ? 'press-conference' : 'dashboard' })
 }
 
 // Som a cada gol da partida do seu clube (um por vez, mesmo se sair mais de um gol no mesmo minuto).
