@@ -18,7 +18,8 @@ const match = useMatchStore()
 const router = useRouter()
 
 const speeds = [
-  { label: '1x', ms: 400 },
+  // Tempo real de cada minuto de jogo, em ms (1x: ~27 s por tempo, para acompanhar o campo ao vivo com calma).
+  { label: '1x', ms: 600 },
   { label: '2x', ms: 200 },
   { label: '4x', ms: 80 },
 ]
