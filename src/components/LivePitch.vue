@@ -17,7 +17,9 @@ import { clamp, createRng, hashString } from '../utils/random'
  *   espaço entre a bola e o próprio gol;
  * - falta (as do simulador): bola parada no lugar da falta; perto da área, barreira a 9,15 m e os altos na área;
  * - pênalti (os do simulador): bola na marca, goleiro na linha, todos fora da área; depois, gol, defesa ou para fora;
- * - escanteio (encenado nos ataques mais fundos): atacantes e zagueiros na área, cada um com o seu marcador.
+ * - escanteio (encenado nos ataques mais fundos): atacantes e zagueiros na área, cada um com o seu marcador;
+ * - defesa do goleiro (encenada nos ataques fundos que não viraram gol): chute de dentro da área e o goleiro
+ *   saindo da linha para espalmar; também nos pênaltis defendidos.
  */
 const props = defineProps<{ match: LiveMatch }>()
 
@@ -41,6 +43,13 @@ const MIN_GAP = SHIRT_RADIUS * 2 + 0.3
 const SEPARATION_PASSES = 16
 /** Chance de um ataque bem fundo virar escanteio (encenação). */
 const CORNER_CHANCE = 0.3
+/**
+ * Chance de um ataque fundo (sem gol) terminar num chute defendido pelo goleiro. Cresce com a defesa de quem
+ * defende em relação ao ataque de quem chuta.
+ */
+const SAVE_CHANCE = 0.32
+/** Profundidade mínima do ataque para virar chute a gol. */
+const SHOT_DEPTH = 0.7
 /** Parte dos gols de jogo corrido mostrada como cabeçada depois de escanteio. */
 const HEADER_GOAL_SHARE = 0.3
 
@@ -59,6 +68,7 @@ type Scene =
   | { kind: 'play'; attacker: Side; depth: number; lane: number }
   | { kind: 'goal'; attacker: Side; scorerId: string | null; header: boolean; depth: number; lane: number }
   | { kind: 'corner'; attacker: Side; top: boolean }
+  | { kind: 'save'; attacker: Side; lane: number; shotLane: number }
   | { kind: 'freekick'; attacker: Side; depth: number; lane: number }
   | { kind: 'penalty'; attacker: Side; takerId: string | null; outcome: 'pending' | 'goal' | 'saved' | 'wide' }
 
@@ -172,6 +182,11 @@ const scene = computed<Scene>(() => {
   const push = attacker === 'home' ? homePush : awayPush
   const depth = clamp(0.15 + rng.next() * 0.72 * clamp(push, 0.75, 1.3), 0.12, 0.9)
   if (depth > 0.74 && rng.next() < CORNER_CHANCE) return { kind: 'corner', attacker, top: rng.next() < 0.5 }
+  // Chute de dentro ou da entrada da área: o goleiro defende (o gol, quando sai, vem do simulador).
+  const wall = attacker === 'home' ? m.awayDefense / Math.max(1, m.homeAttack) : m.homeDefense / Math.max(1, m.awayAttack)
+  if (depth > SHOT_DEPTH && rng.next() < SAVE_CHANCE * clamp(wall, 0.7, 1.3)) {
+    return { kind: 'save', attacker, lane: 0.3 + rng.next() * 0.4, shotLane: 0.42 + rng.next() * 0.16 }
+  }
   return { kind: 'play', attacker, depth, lane: 0.12 + rng.next() * 0.76 }
 })
 
@@ -404,6 +419,30 @@ function penaltyLayout(attacker: Side, takerId: string | null, outcome: 'pending
   return { spots, ball, carrierId: taker?.id ?? null }
 }
 
+/**
+ * Defesa do goleiro: o atacante chuta de dentro da área e o goleiro sai da linha, esticado para o lado do chute;
+ * a bola volta espalmada para o lado.
+ */
+function saveLayout(attacker: Side, lane: number, shotLane: number, rng: Rng): Layout {
+  const layout = playLayout(attacker, 0.84 + rng.next() * 0.04, lane, rng)
+  const keeper = linesOf(other(attacker)).GOL[0]
+  if (!keeper) return layout
+  // Goleiro um pouco à frente da linha, no canto do chute.
+  const keeperAt = toPitch(attacker, 0.965, shotLane)
+  layout.spots.set(keeper.id, keeperAt)
+  const toGoal = dirOf(attacker)
+  const wide = keeperAt.y < W / 2 ? -1 : 1
+  return {
+    spots: layout.spots,
+    // Bola espalmada: sai do goleiro para o lado e de volta ao campo.
+    ball: { x: keeperAt.x - toGoal * 2.2, y: keeperAt.y + wide * 3 },
+    carrierId: keeper.id,
+  }
+}
+
+/** Goleiro de quem defende (para marcar as defesas). */
+const keeperOf = (side: Side) => linesOf(side).GOL[0] ?? null
+
 /** Gol de jogo corrido: o artilheiro na área e a bola na rede; às vezes de cabeça, depois de um escanteio. */
 function goalLayout(attacker: Side, scorerId: string | null, header: boolean, depth: number, lane: number, rng: Rng): Layout {
   const layout = header ? cornerLayout(attacker, rng.next() < 0.5, rng) : playLayout(attacker, depth, lane, rng)
@@ -434,6 +473,8 @@ const layout = computed<Layout>(() => {
       return goalLayout(s.attacker, s.scorerId, s.header, s.depth, s.lane, rng)
     case 'corner':
       return cornerLayout(s.attacker, s.top, rng)
+    case 'save':
+      return saveLayout(s.attacker, s.lane, s.shotLane, rng)
     case 'freekick':
       return freeKickLayout(s.attacker, s.depth, s.lane, rng)
     case 'penalty':
@@ -513,10 +554,21 @@ const ball = computed(() => ({ ...layout.value.ball, carrierId: layout.value.car
 /** Marcas sobre os jogadores envolvidos nos eventos do minuto. */
 const markers = computed(() => {
   const byId = new Map(dots.value.map((d) => [d.id, d]))
-  return frameEvents.value.flatMap((e, i) => {
+  const list = frameEvents.value.flatMap((e, i) => {
     const d = e.playerId ? byId.get(e.playerId) : undefined
     return d ? [{ key: `${e.type}-${i}`, x: d.x, y: d.y - 3.6, icon: EVENT_ICONS[e.type] }] : []
   })
+  const saver = savingKeeper.value
+  const d = saver ? byId.get(saver.id) : undefined
+  if (d) list.push({ key: `defesa-${stampKey.value}`, x: d.x, y: d.y - 3.6, icon: '🧤' })
+  return list
+})
+
+/** Goleiro que fez a defesa no lance (chute defendido ou pênalti defendido). */
+const savingKeeper = computed(() => {
+  const s = scene.value
+  if (s.kind === 'save' || (s.kind === 'penalty' && s.outcome === 'saved')) return keeperOf(other(s.attacker))
+  return null
 })
 
 /** Minutos em que a faixa do último lance continua na tela. */
@@ -554,7 +606,11 @@ const attackLabel = computed(() => {
   const arrow = (text: string) => (attacksRight(s.attacker) ? `${text} →` : `← ${text}`)
   if (s.kind === 'corner') return { text: arrow(`⛳ Escanteio para ${team}`), setPiece: true }
   if (s.kind === 'freekick') return { text: arrow(`Falta para ${team}`), setPiece: true }
-  if (s.kind === 'penalty') return { text: arrow(`Pênalti para ${team}`), setPiece: true }
+  if (s.kind === 'penalty') {
+    if (s.outcome === 'saved') return { text: `🧤 Pênalti defendido por ${savingKeeper.value?.name ?? 'goleiro'}`, setPiece: true, save: true }
+    return { text: arrow(`Pênalti para ${team}`), setPiece: true }
+  }
+  if (s.kind === 'save') return { text: `🧤 Defesa de ${savingKeeper.value?.name ?? 'goleiro'}!`, setPiece: false, save: true }
   return { text: arrow(`${team} ataca`), setPiece: false }
 })
 </script>
@@ -586,7 +642,7 @@ const attackLabel = computed(() => {
         v-for="d in dots"
         :key="d.id"
         class="player"
-        :class="{ 'player--ball': d.id === ball.carrierId }"
+        :class="{ 'player--ball': d.id === ball.carrierId, 'player--save': d.id === savingKeeper?.id }"
         :style="{ transform: `translate(${d.x}px, ${d.y}px)` }"
       >
         <title>{{ d.name }}</title>
@@ -605,7 +661,7 @@ const attackLabel = computed(() => {
 
     <div class="live-pitch__top">
       <span class="team-tag" :style="{ background: kits[leftSide].fill, color: kits[leftSide].ink }">{{ shortOf(leftSide) }}</span>
-      <span v-if="attackLabel" class="attack" :class="{ 'attack--set': attackLabel.setPiece }">{{ attackLabel.text }}</span>
+      <span v-if="attackLabel" class="attack" :class="{ 'attack--set': attackLabel.setPiece, 'attack--save': 'save' in attackLabel }">{{ attackLabel.text }}</span>
       <span v-else class="attack muted">{{ live.halftime ? 'Intervalo' : live.isFinished ? 'Fim de jogo' : 'Pontapé inicial' }}</span>
       <span class="team-tag" :style="{ background: kits[other(leftSide)].fill, color: kits[other(leftSide)].ink }">{{ shortOf(other(leftSide)) }}</span>
     </div>
@@ -713,6 +769,23 @@ svg {
 .attack--set {
   background: rgba(234, 179, 8, 0.85);
   color: #1a1200;
+}
+/* Defesa do goleiro: label em azul. */
+.attack--save {
+  background: rgba(14, 165, 233, 0.9);
+  color: #fff;
+}
+/* Goleiro que defendeu: anel pulsando em volta da camisa. */
+.player--save .shirt {
+  stroke: #fff;
+  stroke-width: 0.6;
+  animation: save-pulse 0.7s ease-out;
+}
+@keyframes save-pulse {
+  from {
+    stroke-width: 1.6;
+    stroke: #38bdf8;
+  }
 }
 .banner {
   position: absolute;
