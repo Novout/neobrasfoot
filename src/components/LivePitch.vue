@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { orderLine } from '../data/feet'
 import { clockLabel } from '../data/stoppage'
 import { playingPosition, POSITION_ORDER } from '../data/tactics'
@@ -9,10 +9,15 @@ import type { LiveMatch, MatchEvent, MatchEventType, Player, Position } from '..
 import { clamp, createRng, hashString } from '../utils/random'
 
 /**
- * Campo ao vivo do jogo principal: os 22 em campo, nas linhas da formação, avançando quando o time ataca e
- * recuando quando defende. O simulador só decide gols, cartões e lesões; o "lance" de cada minuto é uma
- * encenação sorteada (sempre igual para o mesmo minuto) pesando ataque contra defesa. Os eventos reais
- * do minuto mandam na cena: gol leva a bola para a rede, cartão e lesão marcam o jogador.
+ * Campo ao vivo do jogo principal: os 22 em campo, nas linhas da formação.
+ *
+ * O simulador decide gols, faltas, pênaltis, cartões e lesões; o resto é encenação sorteada (sempre igual para o
+ * mesmo minuto), pesando ataque contra defesa. Cada minuto vira um lance:
+ * - jogo corrido: quem ataca sobe em bloco atrás da bola (laterais apoiando pelos lados); quem defende fecha o
+ *   espaço entre a bola e o próprio gol;
+ * - falta (as do simulador): bola parada no lugar da falta; perto da área, barreira a 9,15 m e os altos na área;
+ * - pênalti (os do simulador): bola na marca, goleiro na linha, todos fora da área; depois, gol, defesa ou para fora;
+ * - escanteio (encenado nos ataques mais fundos): atacantes e zagueiros na área, cada um com o seu marcador.
  */
 const props = defineProps<{ match: LiveMatch }>()
 
@@ -22,15 +27,34 @@ const live = useMatchStore()
 // Campo em metros (105 x 68): o mandante ataca da esquerda para a direita.
 const L = 105
 const W = 68
+/** Distância da barreira até a bola. */
+const WALL_DISTANCE = 9.15
+/** Marca do pênalti, em profundidade (0 a 1) no sentido do ataque. */
+const PENALTY_DEPTH = (L - 11) / L
+/** Distância do marcador ao atacante na área (entre ele e o gol), em metros: perto, sem esconder a camisa. */
+const MARK_GAP = 2.2
+/** Chance de um ataque bem fundo virar escanteio (encenação). */
+const CORNER_CHANCE = 0.3
+/** Parte dos gols de jogo corrido mostrada como cabeçada depois de escanteio. */
+const HEADER_GOAL_SHARE = 0.3
 
 /** Profundidade de cada linha no próprio campo (0 = a própria linha de fundo, 1 = a do adversário), no pontapé inicial. */
 const BASE_DEPTH: Record<Position, number> = { GOL: 0.035, DEF: 0.2, MEI: 0.36, ATA: 0.46 }
-/** Limites de cada linha: até onde sobe no ataque e até onde recua na defesa. */
-const DEPTH_RANGE: Record<Position, [number, number]> = { GOL: [0.02, 0.12], DEF: [0.07, 0.6], MEI: [0.14, 0.78], ATA: [0.22, 0.93] }
 
 const EVENT_ICONS: Record<MatchEventType, string> = { gol: '⚽', amarelo: '🟨', vermelho: '🟥', lesao: '🩹', sub: '🔄', 'penalti-perdido': '❌' }
 
 type Side = 'home' | 'away'
+type Rng = ReturnType<typeof createRng>
+type Point = { x: number; y: number }
+type Lines = Record<Position, Player[]>
+
+type Scene =
+  | { kind: 'kickoff' }
+  | { kind: 'play'; attacker: Side; depth: number; lane: number }
+  | { kind: 'goal'; attacker: Side; scorerId: string | null; header: boolean; depth: number; lane: number }
+  | { kind: 'corner'; attacker: Side; top: boolean }
+  | { kind: 'freekick'; attacker: Side; depth: number; lane: number }
+  | { kind: 'penalty'; attacker: Side; takerId: string | null; outcome: 'pending' | 'goal' | 'saved' | 'wide' }
 
 interface Dot {
   id: string
@@ -74,114 +98,356 @@ const kits = computed(() => {
   }
 })
 
+const sideOf = (teamId: string): Side => (teamId === props.match.homeId ? 'home' : 'away')
+const other = (s: Side): Side => (s === 'home' ? 'away' : 'home')
+const teamIdOf = (s: Side) => (s === 'home' ? props.match.homeId : props.match.awayId)
+const shortOf = (s: Side) => (s === 'home' ? home.value?.shortName : away.value?.shortName) ?? ''
+
+/** Minuto na tela (tempo, minuto e acréscimo). */
+const stampKey = computed(() => `${live.period}:${live.minute}:${live.extra}`)
+
 /** Eventos do minuto que está na tela (o último manda na cena). */
 const frameEvents = computed<MatchEvent[]>(() =>
   props.match.events.filter((e) => e.minute === live.minute && (e.extra ?? 0) === live.extra),
 )
-const sceneEvent = computed(() => frameEvents.value.at(-1) ?? null)
 
-/** Jogo parado no meio-campo: antes de começar, no intervalo, no fim ou nos pênaltis. */
+/**
+ * Faltas do simulador, por minuto: quem sofreu (e cobra). O placar de faltas só guarda o total, então a
+ * tela anota o minuto em que cada uma aconteceu.
+ */
+const fouls = ref(new Map<string, Side>())
+watch(
+  () => [props.match.fouls?.home ?? 0, props.match.fouls?.away ?? 0] as const,
+  ([homeFouls, awayFouls], before) => {
+    if (!before) return
+    const next = new Map(fouls.value)
+    if (homeFouls > before[0]) next.set(stampKey.value, 'away')
+    if (awayFouls > before[1]) next.set(stampKey.value, 'home')
+    fouls.value = next
+  },
+)
+
+/** Jogo parado no meio-campo: antes de começar, no intervalo, no fim ou na disputa de pênaltis. */
 const atKickoff = computed(() => live.minute === 0 || live.halftime || live.isFinished || !!live.shootout)
 
-const sideOf = (teamId: string): Side => (teamId === props.match.homeId ? 'home' : 'away')
-const other = (s: Side): Side => (s === 'home' ? 'away' : 'home')
+const rngFor = () => createRng(hashString(`${props.match.id}:${stampKey.value}`))
 
-/** Lance do minuto: quem ataca, até onde a bola chegou (0 a 1, no sentido do ataque) e quem está com ela. */
-const scene = computed(() => {
-  const m = props.match
-  const rng = createRng(hashString(`${m.id}:${live.period}:${live.minute}:${live.extra}`))
-  if (atKickoff.value) return { attacker: null as Side | null, depth: 0.5, carrierId: null as string | null, goal: false, rng }
-  const e = sceneEvent.value
-  if (e?.type === 'gol') return { attacker: sideOf(e.teamId), depth: 1, carrierId: e.playerId ?? null, goal: true, rng }
-  if (e?.type === 'penalti-perdido') return { attacker: sideOf(e.teamId), depth: 0.89, carrierId: e.playerId ?? null, goal: false, rng }
-  if (e?.type === 'amarelo' || e?.type === 'vermelho') {
-    // Falta: quem levou o cartão estava defendendo.
-    return { attacker: other(sideOf(e.teamId)), depth: 0.35 + rng.next() * 0.4, carrierId: null, goal: false, rng }
+/** O lance do minuto. */
+const scene = computed<Scene>(() => {
+  if (atKickoff.value) return { kind: 'kickoff' }
+  const rng = rngFor()
+  // Pênalti a seu favor esperando você escolher o batedor.
+  if (live.penaltyBreak && game.lineupTeamId) return { kind: 'penalty', attacker: sideOf(game.lineupTeamId), takerId: null, outcome: 'pending' }
+  const e = [...frameEvents.value].reverse().find((x) => x.type === 'gol' || x.type === 'penalti-perdido') ?? frameEvents.value.at(-1)
+  if (e?.type === 'gol' && e.penalty) return { kind: 'penalty', attacker: sideOf(e.teamId), takerId: e.playerId ?? null, outcome: 'goal' }
+  if (e?.type === 'penalti-perdido') return { kind: 'penalty', attacker: sideOf(e.teamId), takerId: e.playerId ?? null, outcome: e.savedBy ? 'saved' : 'wide' }
+  if (e?.type === 'gol') {
+    return { kind: 'goal', attacker: sideOf(e.teamId), scorerId: e.playerId ?? null, header: rng.next() < HEADER_GOAL_SHARE, depth: 0.9, lane: 0.3 + rng.next() * 0.4 }
   }
-  // Sem evento: o time mais forte no ataque (contra a defesa do outro) fica mais com a bola e chega mais perto do gol.
+  // Falta (com ou sem cartão): cobra quem sofreu.
+  const fouled = fouls.value.get(stampKey.value) ?? (e?.type === 'amarelo' || e?.type === 'vermelho' ? other(sideOf(e.teamId)) : null)
+  if (fouled) return { kind: 'freekick', attacker: fouled, depth: 0.3 + rng.next() * 0.52, lane: 0.15 + rng.next() * 0.7 }
+  // Jogo corrido: o time mais forte no ataque (contra a defesa do outro) fica mais com a bola e chega mais perto do gol.
+  const m = props.match
   const homePush = m.homeAttack / Math.max(1, m.awayDefense)
   const awayPush = m.awayAttack / Math.max(1, m.homeDefense)
   const attacker: Side = rng.next() < homePush / (homePush + awayPush) ? 'home' : 'away'
   const push = attacker === 'home' ? homePush : awayPush
-  const depth = clamp(0.18 + rng.next() * 0.62 * clamp(push, 0.75, 1.3), 0.15, 0.88)
-  return { attacker, depth, carrierId: null, goal: false, rng }
+  const depth = clamp(0.15 + rng.next() * 0.72 * clamp(push, 0.75, 1.3), 0.12, 0.9)
+  if (depth > 0.74 && rng.next() < CORNER_CHANCE) return { kind: 'corner', attacker, top: rng.next() < 0.5 }
+  return { kind: 'play', attacker, depth, lane: 0.12 + rng.next() * 0.76 }
 })
 
-/** Posição em campo de um jogador, pela profundidade no sentido do ataque do time e pela faixa lateral. */
-function toPitch(side: Side, depth: number, lane: number) {
-  const x = side === 'home' ? depth * L : L - depth * L
-  // Faixa 0 = esquerda de quem ataca: em cima para o mandante (ataca para a direita), embaixo para o visitante.
-  const y = side === 'home' ? lane * W : W - lane * W
-  return { x, y }
+/** Posição em campo pela profundidade no sentido do ataque do time e pela faixa lateral (0 = esquerda de quem ataca). */
+function toPitch(side: Side, depth: number, lane: number): Point {
+  return {
+    x: side === 'home' ? depth * L : L - depth * L,
+    // Esquerda de quem ataca: em cima para o mandante (ataca para a direita), embaixo para o visitante.
+    y: side === 'home' ? lane * W : W - lane * W,
+  }
+}
+/** Ponto do gol que o time ataca. */
+const goalOf = (attacker: Side): Point => toPitch(attacker, 1, 0.5)
+
+function linesOf(side: Side): Lines {
+  const onPitch = live.lineups[teamIdOf(side)] ?? []
+  return Object.fromEntries(POSITION_ORDER.map((pos) => [pos, orderLine(onPitch.filter((p) => playingPosition(p) === pos))])) as Lines
+}
+const spread = (i: number, n: number) => (i + 1) / (n + 1)
+/** Laterais: as pontas de uma linha de 4 ou mais defensores. */
+const isFullback = (lines: Lines, p: Player) => lines.DEF.length >= 4 && (lines.DEF[0] === p || lines.DEF.at(-1) === p)
+/** Zagueiros: os defensores do meio da linha (sobem para a área nas bolas paradas). */
+const centerBacks = (lines: Lines) => lines.DEF.filter((p) => !isFullback(lines, p))
+
+interface Layout {
+  spots: Map<string, Point>
+  ball: Point
+  carrierId: string | null
 }
 
-const dots = computed<Dot[]>(() => {
-  const { attacker, depth, rng } = scene.value
-  const list: Dot[] = []
+/** Formação do pontapé inicial: cada time no seu campo. */
+function kickoffLayout(): Layout {
+  const spots = new Map<string, Point>()
   for (const side of ['home', 'away'] as const) {
-    const teamId = side === 'home' ? props.match.homeId : props.match.awayId
-    const onPitch = live.lineups[teamId] ?? []
-    // Quanto o bloco se desloca: sobe atacando, recua defendendo (profundidade da bola no sentido deste time).
-    const ballDepth = attacker === null ? 0.5 : attacker === side ? depth : 1 - depth
-    const shift = attacker === null ? 0 : attacker === side ? (ballDepth - 0.5) * 0.6 : (ballDepth - 0.5) * 0.5
-    // A bola puxa o time para o lado dela.
-    const ballLane = attacker === null ? 0.5 : 0.2 + rng.next() * 0.6
+    const lines = linesOf(side)
     for (const pos of POSITION_ORDER) {
-      const line = orderLine(onPitch.filter((p) => playingPosition(p) === pos))
-      line.forEach((p, i) => {
-        const [min, max] = DEPTH_RANGE[pos]
-        const jitter = attacker === null ? 0 : (rng.next() - 0.5) * 0.04
-        const lineDepth = pos === 'GOL' ? BASE_DEPTH.GOL + Math.max(0, shift) * 0.15 : BASE_DEPTH[pos] + shift + jitter
-        const baseLane = pos === 'GOL' ? 0.5 : (i + 1) / (line.length + 1)
-        const lane = attacker === null || pos === 'GOL' ? baseLane : baseLane + (ballLane - baseLane) * 0.18 + (rng.next() - 0.5) * 0.05
-        const { x, y } = toPitch(side, clamp(lineDepth, min, max), clamp(lane, 0.05, 0.95))
-        list.push({ id: p.id, side, x, y, label: shirtLabel(p), name: p.name, keeper: pos === 'GOL' })
-      })
+      lines[pos].forEach((p, i) => spots.set(p.id, toPitch(side, BASE_DEPTH[pos], pos === 'GOL' ? 0.5 : spread(i, lines[pos].length))))
     }
   }
-  return list
+  return { spots, ball: { x: L / 2, y: W / 2 }, carrierId: null }
+}
+
+/**
+ * Jogo corrido: o time com a bola sobe junto (defesa, meio e ataque acompanham a bola, mantendo o bloco
+ * compacto); quem defende recua e fecha o meio entre a bola e o próprio gol.
+ */
+function playLayout(attacker: Side, depth: number, lane: number, rng: Rng): Layout {
+  const spots = new Map<string, Point>()
+  let carrierId: string | null = null
+  for (const side of ['home', 'away'] as const) {
+    const lines = linesOf(side)
+    const attacking = side === attacker
+    // Bola na visão deste time (profundidade e faixa).
+    const b = attacking ? depth : 1 - depth
+    const ballLane = attacking ? lane : 1 - lane
+    const lineDepth: Record<Position, number> = attacking
+      ? { GOL: 0.035 + Math.max(0, b - 0.5) * 0.3, DEF: Math.max(b - 0.3, 0.1), MEI: Math.max(b - 0.1, 0.3), ATA: clamp(Math.max(b + 0.05, 0.45), 0, 0.93) }
+      : { GOL: 0.025, DEF: clamp(b - 0.2, 0.05, 0.4), MEI: clamp(b - 0.05, 0.15, 0.52), ATA: clamp(b + 0.1, 0.28, 0.62) }
+    // Com a bola o time abre o campo; sem ela, fecha e vai para o lado da bola.
+    const width = attacking ? 1 : 0.7
+    const pull = attacking ? 0.15 : 0.35
+    for (const pos of POSITION_ORDER) {
+      const line = lines[pos]
+      line.forEach((p, i) => {
+        if (pos === 'GOL') {
+          spots.set(p.id, toPitch(side, lineDepth.GOL, 0.5 + (ballLane - 0.5) * 0.2))
+          return
+        }
+        let l = 0.5 + (spread(i, line.length) - 0.5) * width
+        l += (ballLane - l) * pull + (rng.next() - 0.5) * 0.06
+        // Laterais apoiam o ataque pelos lados.
+        const overlap = attacking && isFullback(lines, p) ? 0.1 : 0
+        const d = lineDepth[pos] + overlap + (rng.next() - 0.5) * 0.05
+        spots.set(p.id, toPitch(side, clamp(d, 0.03, 0.95), clamp(l, 0.04, 0.96)))
+      })
+    }
+    if (attacking) {
+      // Com a bola: o jogador da faixa do lance mais perto dela (defensores na saída, meias no meio, atacantes no fim).
+      const wanted: Position = depth < 0.3 ? 'DEF' : depth < 0.62 ? 'MEI' : 'ATA'
+      const pool = lines[wanted].length ? lines[wanted] : [...lines.MEI, ...lines.ATA, ...lines.DEF]
+      const target = toPitch(side, depth, lane)
+      const carrier = [...pool].sort((a, b2) => dist(spots.get(a.id)!, target) - dist(spots.get(b2.id)!, target))[0]
+      if (carrier) {
+        carrierId = carrier.id
+        spots.set(carrier.id, target)
+      }
+    }
+  }
+  const dir = attacker === 'home' ? 1 : -1
+  const at = carrierId ? spots.get(carrierId)! : toPitch(attacker, depth, lane)
+  return { spots, ball: { x: at.x + dir * 1.4, y: at.y + 0.6 }, carrierId }
+}
+
+const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
+
+/** Escanteio: bola na bandeira, atacantes e zagueiros na área, cada um com o seu marcador. */
+function cornerLayout(attacker: Side, top: boolean, rng: Rng): Layout {
+  const spots = new Map<string, Point>()
+  const defender = other(attacker)
+  const att = linesOf(attacker)
+  const def = linesOf(defender)
+  const at = (d: number, l: number) => toPitch(attacker, d, l)
+  // Bandeira: faixa 0/1 na visão de quem ataca (em cima ou embaixo na tela).
+  const flagLane = (attacker === 'home') === top ? 0 : 1
+  const flag = at(1, flagLane)
+  const ball = { x: flag.x + (attacker === 'home' ? -0.6 : 0.6), y: flag.y + (flag.y < W / 2 ? 0.6 : -0.6) }
+
+  // Cobrador: um meia (ou quem houver); fica atrás da bola.
+  const taker = att.MEI[0] ?? att.ATA[0] ?? att.DEF[0]
+  if (taker) spots.set(taker.id, { x: ball.x + (attacker === 'home' ? -1.4 : 1.4), y: ball.y + (ball.y < W / 2 ? -0.8 : 0.8) })
+  // Na área: atacantes, os outros meias (menos um, que fica na entrada da área) e os zagueiros.
+  const mids = att.MEI.filter((p) => p !== taker)
+  const edge = mids.pop()
+  const inBox = [...att.ATA.filter((p) => p !== taker), ...mids, ...centerBacks(att).filter((p) => p !== taker)]
+  const boxSpots = inBox.map((p, i) => {
+    const pt = at(0.87 + rng.next() * 0.08, 0.32 + spread(i, inBox.length) * 0.36 + (rng.next() - 0.5) * 0.06)
+    spots.set(p.id, pt)
+    return pt
+  })
+  if (edge) spots.set(edge.id, at(0.8, 0.5 + (rng.next() - 0.5) * 0.2))
+  // Laterais seguram o contra-ataque; o goleiro adiantado.
+  att.DEF.filter((p) => isFullback(att, p) && p !== taker).forEach((p, i) => spots.set(p.id, at(0.56, i ? 0.75 : 0.25)))
+  att.GOL.forEach((p) => spots.set(p.id, at(0.3, 0.5)))
+
+  // Defesa: goleiro na linha, perto da trave do lado da bola; defensores e meias marcando (entre o atacante e o gol).
+  def.GOL.forEach((p) => spots.set(p.id, at(0.985, 0.5 + (flagLane - 0.5) * 0.08)))
+  const markers = [...def.DEF, ...def.MEI]
+  const toward = attacker === 'home' ? MARK_GAP : -MARK_GAP
+  markers.forEach((p, i) => {
+    const target = boxSpots[i]
+    // Quem sobra protege a pequena área.
+    spots.set(p.id, target ? { x: target.x + toward, y: target.y + (rng.next() < 0.5 ? -1.6 : 1.6) } : at(0.94 + rng.next() * 0.03, 0.4 + rng.next() * 0.2))
+  })
+  // Atacantes de quem defende ficam para o contra-ataque.
+  def.ATA.forEach((p, i) => spots.set(p.id, at(i ? 0.5 : 0.72, 0.4 + i * 0.2)))
+  return { spots, ball, carrierId: taker?.id ?? null }
+}
+
+/** Falta: bola parada no lugar; perto da área, barreira a 9,15 m e os altos na área. */
+function freeKickLayout(attacker: Side, depth: number, lane: number, rng: Rng): Layout {
+  const layout = playLayout(attacker, depth, lane, rng)
+  const { spots } = layout
+  const ball = toPitch(attacker, depth, lane)
+  const att = linesOf(attacker)
+  const def = linesOf(other(attacker))
+  const at = (d: number, l: number) => toPitch(attacker, d, l)
+  // Cobrador: um meia, logo atrás da bola.
+  const kicker = att.MEI[0] ?? att.ATA[0] ?? att.DEF[0]
+  const back = attacker === 'home' ? -1.6 : 1.6
+  if (kicker) spots.set(kicker.id, { x: ball.x + back, y: ball.y - 0.6 })
+  if (depth >= 0.6) {
+    // Barreira entre a bola e o gol, de quem defende no meio e no ataque.
+    const goal = goalOf(attacker)
+    const len = dist(goal, ball) || 1
+    const ux = (goal.x - ball.x) / len
+    const uy = (goal.y - ball.y) / len
+    const wallSize = depth >= 0.75 ? 4 : 3
+    const wall = [...def.MEI, ...def.ATA].slice(0, wallSize)
+    wall.forEach((p, i) => {
+      const off = (i - (wall.length - 1) / 2) * 1.1
+      spots.set(p.id, { x: ball.x + ux * WALL_DISTANCE - uy * off, y: ball.y + uy * WALL_DISTANCE + ux * off })
+    })
+    // Na área: atacantes e zagueiros de quem cobra, marcados pela defesa.
+    const inBox = [...att.ATA, ...centerBacks(att)].filter((p) => p !== kicker)
+    const boxSpots = inBox.map((p, i) => {
+      const pt = at(0.86 + rng.next() * 0.05, 0.3 + spread(i, inBox.length) * 0.4)
+      spots.set(p.id, pt)
+      return pt
+    })
+    const toward = attacker === 'home' ? MARK_GAP : -MARK_GAP
+    const markers = [...def.DEF, ...[...def.MEI, ...def.ATA].slice(wallSize)]
+    markers.forEach((p, i) => {
+      const target = boxSpots[i]
+      spots.set(p.id, target ? { x: target.x + toward, y: target.y + (rng.next() < 0.5 ? -1.6 : 1.6) } : at(0.9, 0.35 + rng.next() * 0.3))
+    })
+    def.GOL.forEach((p) => spots.set(p.id, at(0.985, 0.5 + (0.5 - lane) * 0.15)))
+  }
+  // Regra: quem defende fica a pelo menos 9,15 m da bola (a barreira já está nessa distância).
+  for (const p of [...def.DEF, ...def.MEI, ...def.ATA]) {
+    const pt = spots.get(p.id)
+    if (!pt) continue
+    const d = dist(pt, ball)
+    if (d >= WALL_DISTANCE - 0.05) continue
+    const goal = goalOf(attacker)
+    const [vx, vy] = d > 0.1 ? [(pt.x - ball.x) / d, (pt.y - ball.y) / d] : [(goal.x - ball.x) / (dist(goal, ball) || 1), (goal.y - ball.y) / (dist(goal, ball) || 1)]
+    spots.set(p.id, { x: clamp(ball.x + vx * WALL_DISTANCE, 0.5, L - 0.5), y: clamp(ball.y + vy * WALL_DISTANCE, 0.5, W - 0.5) })
+  }
+  return { spots, ball, carrierId: kicker?.id ?? null }
+}
+
+/** Pênalti: bola na marca, goleiro na linha, todos fora da área (os zagueiros de quem cobra mais atrás). */
+function penaltyLayout(attacker: Side, takerId: string | null, outcome: 'pending' | 'goal' | 'saved' | 'wide', rng: Rng): Layout {
+  const spots = new Map<string, Point>()
+  const att = linesOf(attacker)
+  const def = linesOf(other(attacker))
+  const at = (d: number, l: number) => toPitch(attacker, d, l)
+  const spot = at(PENALTY_DEPTH, 0.5)
+  const outfield = [...att.ATA, ...att.MEI, ...att.DEF]
+  const taker = outfield.find((p) => p.id === takerId) ?? att.ATA[0] ?? outfield[0]
+  const toGoal = attacker === 'home' ? 1 : -1
+  if (taker) spots.set(taker.id, outcome === 'pending' ? { x: spot.x - toGoal * 2.6, y: spot.y + 1.2 } : { x: spot.x + toGoal * 1, y: spot.y })
+  att.GOL.forEach((p) => spots.set(p.id, at(0.04, 0.5)))
+  // Zagueiros de quem cobra ficam para trás; os demais na entrada da área, dos dois times, intercalados.
+  const stayBack = centerBacks(att).filter((p) => p !== taker)
+  stayBack.forEach((p, i) => spots.set(p.id, at(0.6, spread(i, stayBack.length))))
+  const attackers = outfield.filter((p) => p !== taker && !stayBack.includes(p))
+  const defenders = [...def.DEF, ...def.MEI, ...def.ATA]
+  const crowd: Player[] = []
+  for (let i = 0; i < Math.max(attackers.length, defenders.length); i++) {
+    if (defenders[i]) crowd.push(defenders[i]!)
+    if (attackers[i]) crowd.push(attackers[i]!)
+  }
+  // Duas fileiras irregulares na entrada da área (fora dela e da meia-lua).
+  crowd.forEach((p, i) =>
+    spots.set(p.id, at(0.805 - (i % 2) * 0.04 + (rng.next() - 0.5) * 0.02, 0.2 + spread(i, crowd.length) * 0.6 + (rng.next() - 0.5) * 0.03)),
+  )
+  // Goleiro na linha; na defesa, caído para o lado da bola.
+  const diveLane = rng.next() < 0.5 ? 0.45 : 0.55
+  const keeperAt = outcome === 'saved' ? at(0.985, diveLane) : at(0.99, 0.5)
+  def.GOL.forEach((p) => spots.set(p.id, keeperAt))
+  const goalLine = at(1, 0.5)
+  const ball =
+    outcome === 'pending'
+      ? spot
+      : outcome === 'goal'
+        ? { x: goalLine.x + toGoal * 0.8, y: W / 2 + (rng.next() < 0.5 ? -2.2 : 2.2) }
+        : outcome === 'saved'
+          ? { x: keeperAt.x - toGoal * 1.8, y: keeperAt.y + (keeperAt.y < W / 2 ? -1.2 : 1.2) }
+          : { x: goalLine.x + toGoal * 1.5, y: W / 2 + (rng.next() < 0.5 ? -6 : 6) }
+  return { spots, ball, carrierId: taker?.id ?? null }
+}
+
+/** Gol de jogo corrido: o artilheiro na área e a bola na rede; às vezes de cabeça, depois de um escanteio. */
+function goalLayout(attacker: Side, scorerId: string | null, header: boolean, depth: number, lane: number, rng: Rng): Layout {
+  const layout = header ? cornerLayout(attacker, rng.next() < 0.5, rng) : playLayout(attacker, depth, lane, rng)
+  const att = linesOf(attacker)
+  const outfield = [...att.ATA, ...att.MEI, ...att.DEF]
+  const scorer = outfield.find((p) => p.id === scorerId) ?? att.ATA[0] ?? outfield[0]
+  const shotLane = header ? 0.42 + rng.next() * 0.16 : clamp(lane, 0.3, 0.7)
+  const at = header ? toPitch(attacker, 0.94, shotLane) : toPitch(attacker, (L - 9) / L, shotLane)
+  if (scorer) layout.spots.set(scorer.id, at)
+  const goalLine = goalOf(attacker)
+  const toGoal = attacker === 'home' ? 1 : -1
+  return {
+    spots: layout.spots,
+    ball: { x: goalLine.x + toGoal * 0.8, y: clamp(W / 2 + (at.y - W / 2) * 0.12, W / 2 - 3, W / 2 + 3) },
+    carrierId: scorer?.id ?? null,
+  }
+}
+
+const layout = computed<Layout>(() => {
+  const s = scene.value
+  const rng = rngFor()
+  switch (s.kind) {
+    case 'kickoff':
+      return kickoffLayout()
+    case 'play':
+      return playLayout(s.attacker, s.depth, s.lane, rng)
+    case 'goal':
+      return goalLayout(s.attacker, s.scorerId, s.header, s.depth, s.lane, rng)
+    case 'corner':
+      return cornerLayout(s.attacker, s.top, rng)
+    case 'freekick':
+      return freeKickLayout(s.attacker, s.depth, s.lane, rng)
+    case 'penalty':
+      return penaltyLayout(s.attacker, s.takerId, s.outcome, rng)
+  }
+  return kickoffLayout()
 })
 
 function shirtLabel(p: Player) {
   return p.number !== undefined ? String(p.number) : p.name.slice(0, 1)
 }
 
-/** Quem conduz a bola no lance (e onde ela está). */
-const ball = computed(() => {
-  const { attacker, depth, carrierId, goal, rng } = scene.value
-  if (!attacker) return { x: L / 2, y: W / 2, carrierId: null as string | null }
-  const team = dots.value.filter((d) => d.side === attacker && !d.keeper)
-  // Conduz a bola quem está na faixa do lance: defensores na saída, meias no meio, atacantes perto do gol.
-  const wanted: Position = depth < 0.3 ? 'DEF' : depth < 0.62 ? 'MEI' : 'ATA'
-  const teamId = attacker === 'home' ? props.match.homeId : props.match.awayId
-  const inLine = team.filter((d) => {
-    const p = (live.lineups[teamId] ?? []).find((x) => x.id === d.id)
-    return p && playingPosition(p) === wanted
-  })
-  const carrier = team.find((d) => d.id === carrierId) ?? rng.pick(inLine.length ? inLine : team.length ? team : [null])
-  if (!carrier) return { x: L / 2, y: W / 2, carrierId: null as string | null, carrierAt: null }
-  const dir = attacker === 'home' ? 1 : -1
-  if (goal) {
-    // Artilheiro dentro da área e a bola na rede, um pouco para o lado de onde ele chutou.
-    const at = { x: attacker === 'home' ? L - 9 : 9, y: clamp(W / 2 + (carrier.y - W / 2) * 0.3, 22, 46) }
-    return { x: attacker === 'home' ? L + 0.8 : -0.8, y: clamp(W / 2 + (at.y - W / 2) * 0.12, W / 2 - 3, W / 2 + 3), carrierId: carrier.id, carrierAt: at }
+const dots = computed<Dot[]>(() => {
+  const list: Dot[] = []
+  for (const side of ['home', 'away'] as const) {
+    const lines = linesOf(side)
+    for (const pos of POSITION_ORDER) {
+      for (const p of lines[pos]) {
+        const at = layout.value.spots.get(p.id) ?? toPitch(side, BASE_DEPTH[pos], 0.5)
+        list.push({ id: p.id, side, x: at.x, y: at.y, label: shirtLabel(p), name: p.name, keeper: pos === 'GOL' })
+      }
+    }
   }
-  // Quem conduz vai até a altura do lance, na faixa em que já estava (puxada para dentro perto da área).
-  const lane = depth > 0.8 ? W / 2 + (carrier.y - W / 2) * 0.6 : carrier.y
-  const at = { x: toPitch(attacker, depth, 0).x, y: lane }
-  return { x: at.x + dir * 1.6, y: at.y + 0.8, carrierId: carrier.id, carrierAt: at }
+  return list
 })
 
-/** Quem está com a bola sai da linha dele e vai até o lance. */
-const placedDots = computed(() => {
-  const { carrierId, carrierAt } = ball.value
-  if (!carrierId || !carrierAt) return dots.value
-  return dots.value.map((d) => (d.id === carrierId ? { ...d, ...carrierAt } : d))
-})
+const ball = computed(() => ({ ...layout.value.ball, carrierId: layout.value.carrierId }))
 
 /** Marcas sobre os jogadores envolvidos nos eventos do minuto. */
 const markers = computed(() => {
-  const byId = new Map(placedDots.value.map((d) => [d.id, d]))
+  const byId = new Map(dots.value.map((d) => [d.id, d]))
   return frameEvents.value.flatMap((e, i) => {
     const d = e.playerId ? byId.get(e.playerId) : undefined
     return d ? [{ key: `${e.type}-${i}`, x: d.x, y: d.y - 3.6, icon: EVENT_ICONS[e.type] }] : []
@@ -215,10 +481,16 @@ const banner = computed(() => {
 /** Duração da animação: acompanha a velocidade da partida (cada minuto é um passo). */
 const moveMs = computed(() => Math.max(70, Math.round(live.tickMs * 0.9)))
 
+/** Faixa do topo: quem ataca ou a bola parada do lance, com a seta para o lado do ataque. */
 const attackLabel = computed(() => {
-  const a = scene.value.attacker
-  if (!a) return null
-  return a === 'home' ? `${home.value?.shortName ?? ''} ataca →` : `← ${away.value?.shortName ?? ''} ataca`
+  const s = scene.value
+  if (s.kind === 'kickoff') return null
+  const team = shortOf(s.attacker)
+  const arrow = (text: string) => (s.attacker === 'home' ? `${text} →` : `← ${text}`)
+  if (s.kind === 'corner') return { text: arrow(`⛳ Escanteio para ${team}`), setPiece: true }
+  if (s.kind === 'freekick') return { text: arrow(`Falta para ${team}`), setPiece: true }
+  if (s.kind === 'penalty') return { text: arrow(`Pênalti para ${team}`), setPiece: true }
+  return { text: arrow(`${team} ataca`), setPiece: false }
 })
 </script>
 
@@ -246,7 +518,7 @@ const attackLabel = computed(() => {
 
       <!-- Jogadores: cada um desliza até a posição do lance do minuto. -->
       <g
-        v-for="d in placedDots"
+        v-for="d in dots"
         :key="d.id"
         class="player"
         :class="{ 'player--ball': d.id === ball.carrierId }"
@@ -268,7 +540,7 @@ const attackLabel = computed(() => {
 
     <div class="live-pitch__top">
       <span class="team-tag" :style="{ background: kits.home.fill, color: kits.home.ink }">{{ home?.shortName }}</span>
-      <span v-if="attackLabel" class="attack">{{ attackLabel }}</span>
+      <span v-if="attackLabel" class="attack" :class="{ 'attack--set': attackLabel.setPiece }">{{ attackLabel.text }}</span>
       <span v-else class="attack muted">{{ live.halftime ? 'Intervalo' : live.isFinished ? 'Fim de jogo' : 'Pontapé inicial' }}</span>
       <span class="team-tag" :style="{ background: kits.away.fill, color: kits.away.ink }">{{ away?.shortName }}</span>
     </div>
@@ -371,6 +643,11 @@ svg {
   background: rgba(0, 0, 0, 0.45);
   color: #fff;
   font-weight: 600;
+}
+/* Bola parada (escanteio, falta, pênalti) em destaque. */
+.attack--set {
+  background: rgba(234, 179, 8, 0.85);
+  color: #1a1200;
 }
 .banner {
   position: absolute;
