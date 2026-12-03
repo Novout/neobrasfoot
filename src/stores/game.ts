@@ -95,10 +95,16 @@ export function askingPriceOf(player: Player) {
   return player.askingPrice ?? marketValue(player)
 }
 
+/**
+ * Escala dos preços dos jogadores (1). Com 1, o melhor jogador do jogo custava ~3 bilheterias de um grande e o
+ * lucro de uma temporada comprava 4 deles; com 5, um craque custa mais de uma temporada de lucro.
+ */
+export const MARKET_VALUE_SCALE = 5
+
 export function marketValue(player: Player) {
   const ageFactor = player.age <= 23 ? 1.3 : player.age >= 31 ? 0.6 : 1
   const starFactor = player.star ? STAR_VALUE_FACTOR : 1
-  return Math.round((player.overall ** 2.5 * 20 * ageFactor * starFactor) / 1000) * 1000
+  return Math.round((player.overall ** 2.5 * 20 * MARKET_VALUE_SCALE * ageFactor * starFactor) / 1000) * 1000
 }
 
 /** Rendimento efetivo do jogador considerando energia e moral. */
