@@ -12,7 +12,7 @@ const player = (over: Partial<Player> = {}): Player => ({
 describe('treino individual: regras', () => {
   it('jovem evolui mais por acerto que veterano; treino perfeito ganha bônus', () => {
     expect(trainingPoints(20, 6)).toBeGreaterThan(trainingPoints(34, 6))
-    expect(trainingPoints(20, TRAINING_TARGETS)).toBe(TRAINING_TARGETS * 5 + PERFECT_BONUS)
+    expect(trainingPoints(20, TRAINING_TARGETS)).toBe(TRAINING_TARGETS * 8 + PERFECT_BONUS)
     expect(trainingPoints(20, 0)).toBe(0)
     expect(trainingPoints(20, 999)).toBe(trainingPoints(20, TRAINING_TARGETS))
   })
@@ -25,10 +25,10 @@ describe('treino individual: regras', () => {
 
   it('o progresso acumula e vira +1 de OVR ao chegar na meta', () => {
     const p = player({ trainingProgress: TRAINING_GOAL - 10 })
-    const r = applyTraining(p, 3) // 3 acertos × 5 = 15
+    const r = applyTraining(p, 3) // 3 acertos × 8 = 24
     expect(r.overallGained).toBe(1)
     expect(p.overall).toBe(71)
-    expect(p.trainingProgress).toBe(5)
+    expect(p.trainingProgress).toBe(14)
   })
 
   it('não passa do OVR máximo', () => {

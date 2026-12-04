@@ -16,8 +16,8 @@ export const TRAINING_GRID = 9
 /** Tempo que o primeiro botão fica aceso; os seguintes apagam mais rápido, até o mínimo. */
 export const TRAINING_START_MS = 1300
 export const TRAINING_MIN_MS = 550
-/** Bônus por acertar todos os alvos da sessão. */
-export const PERFECT_BONUS = 10
+/** Bônus por acertar todos os alvos da sessão (10). */
+export const PERFECT_BONUS = 20
 
 /** Exercício de cada posição: nome e ícone do botão aceso. */
 export const TRAINING_DRILLS: Record<Position, { name: string; icon: string; verb: string }> = {
@@ -27,13 +27,13 @@ export const TRAINING_DRILLS: Record<Position, { name: string; icon: string; ver
   ATA: { name: 'Finalizações', icon: '⚽', verb: 'gols' },
 }
 
-/** Pontos por acerto: os jovens evoluem mais rápido; os veteranos, devagar. */
+/** Pontos por acerto: os jovens evoluem mais rápido; os veteranos, devagar. Valores anteriores: 5, 4, 3, 2, 1. */
 export function trainingPointsPerHit(age: number) {
-  if (age <= 21) return 5
-  if (age <= 25) return 4
-  if (age <= 29) return 3
-  if (age <= 32) return 2
-  return 1
+  if (age <= 21) return 8
+  if (age <= 25) return 6
+  if (age <= 29) return 5
+  if (age <= 32) return 3
+  return 2
 }
 
 /** Pontos da sessão: acertos × pontos por acerto, mais o bônus se acertou tudo. */
