@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useGameStore } from '../stores/game'
 import { useMatchStore } from '../stores/match'
 import { formatMoney } from '../utils/random'
@@ -10,6 +11,41 @@ import TeamBadge from './TeamBadge.vue'
 const game = useGameStore()
 const match = useMatchStore()
 const router = useRouter()
+const route = useRoute()
+
+/** Abas das competições, juntas no menu "Competições". */
+const COMPETITION_ROUTES = ['cup', 'libertadores', 'champions', 'club-world-cup', 'world-cup']
+const competitionsOpen = ref(false)
+const competitionsRef = ref<HTMLElement | null>(null)
+/** O menu fica destacado quando a tela aberta é de uma competição. */
+const inCompetition = computed(() => COMPETITION_ROUTES.includes(String(route.name)))
+/** Próximo jogo é de uma competição (não do campeonato): o menu mostra o ícone dela. */
+const nextCompetitionIcon = computed(() => {
+  const e = game.nextEvent
+  if (e === 'cup') return '🏆'
+  if (e === 'libertadores') return '🌎'
+  if (e === 'champions' && game.nextFixture) return '⭐'
+  if (e === 'clubworld' && game.nextFixture) return '🌐'
+  if (e === 'worldcup' && game.coachingNational) return '🌍'
+  return null
+})
+
+// Fecha ao trocar de tela, ao clicar fora ou com Esc.
+watch(() => route.fullPath, () => (competitionsOpen.value = false))
+function onOutside(e: PointerEvent) {
+  if (competitionsOpen.value && !competitionsRef.value?.contains(e.target as Node)) competitionsOpen.value = false
+}
+function onEscape(e: KeyboardEvent) {
+  if (e.key === 'Escape') competitionsOpen.value = false
+}
+onMounted(() => {
+  document.addEventListener('pointerdown', onOutside)
+  document.addEventListener('keydown', onEscape)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onOutside)
+  document.removeEventListener('keydown', onEscape)
+})
 
 /** Volta ao menu principal sem apagar nada: a carreira continua salva (e aparece em "Continuar carreira"). */
 function goToMenu() {
@@ -58,29 +94,48 @@ function goToMenu() {
         <span v-if="game.stadium?.construction" class="nav-badge nav-badge--build" title="Obra em andamento">🚧</span>
       </RouterLink>
       <RouterLink :to="{ name: 'calendar' }">Calendário</RouterLink>
-      <RouterLink :to="{ name: 'cup' }">
-        Copa
-        <span v-if="game.nextEvent === 'cup'" class="nav-badge nav-badge--build" title="Próximo jogo é da Copa">🏆</span>
-      </RouterLink>
-      <RouterLink :to="{ name: 'libertadores' }">
-        Libertadores
-        <span v-if="game.nextEvent === 'libertadores'" class="nav-badge nav-badge--build" title="Próximo jogo é da Libertadores">🌎</span>
-      </RouterLink>
-      <RouterLink v-if="game.champions" :to="{ name: 'champions' }">
-        Liga dos Campeões
-        <span v-if="game.nextEvent === 'champions' && game.nextFixture" class="nav-badge nav-badge--build" title="Próximo jogo é da Liga dos Campeões">⭐</span>
-      </RouterLink>
-      <RouterLink v-if="game.clubWorldCup" :to="{ name: 'club-world-cup' }">
-        Mundial
-        <span v-if="game.nextEvent === 'clubworld' && game.nextFixture" class="nav-badge nav-badge--build" title="Próximo jogo é do Mundial de Clubes">🌐</span>
-      </RouterLink>
-      <RouterLink :to="{ name: 'world-cup' }">
-        Copa do Mundo
-        <span v-if="game.nextEvent === 'worldcup' && game.coachingNational" class="nav-badge nav-badge--build" title="Próximo jogo é da sua seleção">🌍</span>
-        <span v-else-if="game.nationalOffers.length" class="nav-badge" :title="`${game.nationalOffers.length} convite(s) de seleção`">
-          {{ game.nationalOffers.length }}
-        </span>
-      </RouterLink>
+      <div ref="competitionsRef" class="dropdown">
+        <button
+          type="button"
+          class="dropdown__toggle"
+          :class="{ 'dropdown__toggle--active': inCompetition }"
+          :aria-expanded="competitionsOpen"
+          aria-haspopup="true"
+          @click="competitionsOpen = !competitionsOpen"
+        >
+          Competições
+          <span v-if="nextCompetitionIcon" class="nav-badge nav-badge--build" title="Próximo jogo é de uma competição">{{ nextCompetitionIcon }}</span>
+          <span v-else-if="game.nationalOffers.length" class="nav-badge" :title="`${game.nationalOffers.length} convite(s) de seleção`">
+            {{ game.nationalOffers.length }}
+          </span>
+          <span class="dropdown__caret" aria-hidden="true">▾</span>
+        </button>
+        <div v-show="competitionsOpen" class="dropdown__menu" role="menu">
+          <RouterLink :to="{ name: 'cup' }">
+            Copa
+            <span v-if="game.nextEvent === 'cup'" class="nav-badge nav-badge--build" title="Próximo jogo é da Copa">🏆</span>
+          </RouterLink>
+          <RouterLink :to="{ name: 'libertadores' }">
+            Libertadores
+            <span v-if="game.nextEvent === 'libertadores'" class="nav-badge nav-badge--build" title="Próximo jogo é da Libertadores">🌎</span>
+          </RouterLink>
+          <RouterLink v-if="game.champions" :to="{ name: 'champions' }">
+            Liga dos Campeões
+            <span v-if="game.nextEvent === 'champions' && game.nextFixture" class="nav-badge nav-badge--build" title="Próximo jogo é da Liga dos Campeões">⭐</span>
+          </RouterLink>
+          <RouterLink v-if="game.clubWorldCup" :to="{ name: 'club-world-cup' }">
+            Mundial
+            <span v-if="game.nextEvent === 'clubworld' && game.nextFixture" class="nav-badge nav-badge--build" title="Próximo jogo é do Mundial de Clubes">🌐</span>
+          </RouterLink>
+          <RouterLink :to="{ name: 'world-cup' }">
+            Copa do Mundo
+            <span v-if="game.nextEvent === 'worldcup' && game.coachingNational" class="nav-badge nav-badge--build" title="Próximo jogo é da sua seleção">🌍</span>
+            <span v-else-if="game.nationalOffers.length" class="nav-badge" :title="`${game.nationalOffers.length} convite(s) de seleção`">
+              {{ game.nationalOffers.length }}
+            </span>
+          </RouterLink>
+        </div>
+      </div>
       <RouterLink :to="{ name: 'pre-match' }">Pré-jogo</RouterLink>
       <RouterLink v-if="match.isReady" :to="{ name: 'matches' }">Partidas</RouterLink>
     </nav>
@@ -97,7 +152,6 @@ function goToMenu() {
 .app-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
   padding: 0.75rem 1.5rem;
@@ -130,9 +184,58 @@ function goToMenu() {
   text-decoration: none;
   font-weight: 600;
 }
-.app-header__nav a.router-link-active {
+.app-header__nav a.router-link-active,
+.dropdown__toggle--active {
   background: var(--accent-soft);
   color: var(--accent);
+}
+/* Menu "Competições": as abas das copas e torneios numa lista suspensa. */
+.dropdown {
+  position: relative;
+}
+.dropdown__toggle {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  padding: 0.4rem 0.9rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dropdown__toggle:hover {
+  color: var(--text);
+}
+.dropdown__caret {
+  margin-left: 0.3rem;
+  font-size: 0.75em;
+}
+.dropdown__menu {
+  position: absolute;
+  top: calc(100% + 0.3rem);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 12rem;
+  padding: 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.app-header__nav .dropdown__menu a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.app-header__nav .dropdown__menu a:hover {
+  background: var(--surface-2);
+  color: var(--text);
 }
 .nav-badge {
   display: inline-grid;
@@ -214,7 +317,8 @@ function goToMenu() {
     gap: 0.15rem;
     padding-bottom: 0.45rem;
   }
-  .app-header__nav a {
+  .app-header__nav a,
+  .dropdown__toggle {
     padding: 0.3rem 0.6rem;
     font-size: 0.85rem;
   }
@@ -224,7 +328,8 @@ function goToMenu() {
   .app-header__meta :deep(.meters) {
     display: none;
   }
-  .app-header__nav a {
+  .app-header__nav a,
+  .dropdown__toggle {
     padding: 0.25rem 0.45rem;
     font-size: 0.8rem;
   }
